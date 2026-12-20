@@ -59,3 +59,22 @@ def test_collector_factory_builds_notion_collector():
     from meeting.config import Settings
     s = Settings(database_url="x", notion_reader_token="t", _env_file=None)
     assert isinstance(cli._collector("notion", s), NotionCollector)
+
+
+def test_cli_daily_runs_job(monkeypatch):
+    from meeting import jobs
+    from meeting.config import Settings
+
+    monkeypatch.setattr(cli, "_settings", lambda: Settings(database_url="x", _env_file=None))
+    monkeypatch.setattr(cli, "_sessions", lambda settings: None)
+    outcomes = iter([jobs.JobOutcome("ok", "s"), jobs.JobOutcome("warning", "w")])
+    seen = []
+
+    def fake_daily(sessions, settings, *, now, collector_for, notifier):
+        seen.append(now)
+        return next(outcomes)
+
+    monkeypatch.setattr(jobs, "daily_job", fake_daily)
+    assert cli.main(["daily"]) == 0
+    assert cli.main(["daily"]) == 1
+    assert len(seen) == 2

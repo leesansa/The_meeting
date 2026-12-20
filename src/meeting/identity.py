@@ -1,12 +1,12 @@
 """플랫폼 계정을 사내 인물(이메일 기준)에 연결한다 (설계 5.2)."""
 from dataclasses import dataclass
 
-from sqlalchemy import exists, func, or_, select, update
+from sqlalchemy import case, func, or_, select, update
 from sqlalchemy.dialects.mysql import insert
 from sqlalchemy.orm import Session
 
 from meeting.auth import Role, log_access
-from meeting.db.tables import access_log, identities, messages, people
+from meeting.db.tables import identities, messages, people
 from meeting.domain import Platform, UserProfile
 
 
@@ -25,7 +25,9 @@ def ensure_identity(session: Session, platform: Platform, profile: UserProfile) 
     )
     values = {"display_name": profile.display_name[:100]}
     if person_id is not None:
-        values["person_id"] = person_id
+        # 관리자가 직접 연결하거나 푼 계정은 나중에 이메일이 생겨도 그대로 둔다.
+        values["person_id"] = case(
+            (identities.c.linked_manually, identities.c.person_id), else_=person_id)
     stmt = insert(identities).values(
         platform=platform, external_id=profile.external_id, person_id=person_id,
         display_name=values["display_name"],
@@ -55,14 +57,11 @@ def link_candidates(session: Session) -> list[LinkCandidate]:
     count = (select(func.count()).select_from(messages)
              .where(messages.c.identity_id == identities.c.id, messages.c.deleted.is_(False))
              .correlate(identities).scalar_subquery())
-    manual = exists().where(
-        access_log.c.action == "link_identity",
-        func.json_extract(access_log.c.params, "$.identity_id") == identities.c.id,
-    ).correlate(identities)
     rows = session.execute(
         select(identities.c.id, identities.c.platform, identities.c.external_id,
                identities.c.display_name, identities.c.person_id, count.label("n"))
-        .where(or_(identities.c.platform == "discord", identities.c.person_id.is_(None), manual))
+        .where(or_(identities.c.platform == "discord", identities.c.person_id.is_(None),
+                      identities.c.linked_manually))
         .order_by(identities.c.person_id.is_not(None), count.desc(), identities.c.id)
     ).all()
     return [LinkCandidate(*r) for r in rows]
@@ -74,10 +73,15 @@ def apply_identity_link(session: Session, actor: tuple[int, Role], identity_id: 
     화면에서 본 값(expected_person_id)이 DB와 다르면 다른 관리자가 먼저 바꾼 것이므로 적용하지 않는다."""
     if actor[1] != Role.ADMIN:
         raise PermissionError("계정 연결은 관리자만 할 수 있습니다")
-    current = session.scalar(select(identities.c.person_id).where(identities.c.id == identity_id))
-    if current != expected_person_id:
+    # 읽고 비교한 뒤 쓰면 두 관리자가 동시에 바꿀 때 둘 다 적용되므로, 조건부 UPDATE 한 번으로 처리한다.
+    result = session.execute(
+        update(identities)
+        .where(identities.c.id == identity_id,
+               identities.c.person_id.is_not_distinct_from(expected_person_id))
+        .values(person_id=person_id, linked_manually=True)
+    )
+    if result.rowcount != 1:
         return False
-    session.execute(update(identities).where(identities.c.id == identity_id).values(person_id=person_id))
     log_access(session, actor[0], "link_identity",
                {"identity_id": identity_id, "from": expected_person_id, "to": person_id})
     return True

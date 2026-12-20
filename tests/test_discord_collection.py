@@ -95,20 +95,32 @@ def test_manual_link_survives_recollection(sessions):
         assert {r.author_name for r in week(s, person_id=pid)} == {"김민수(사내)"}
 
 
-def test_intent_off_is_recorded_as_channel_error_other_channels_continue(sessions):
+def test_intent_off_is_recorded_as_channel_error_and_nothing_saved(sessions):
     fake = FakeDiscord()
-    fake.add_channel("10", "empty")
-    fake.add_channel("11", "ok")
-    for i in range(3):
-        fake.add_message("10", mid(10 + i), KIM, "", at=AT)
+    fake.add_channel("10", "a")
+    fake.add_channel("11", "b")
     fake.add_message("11", mid(20), LEE, "정상", at=AT)
     enable_all(sessions, fake)
+    fake.message_content_intent = False
     run(sessions, fake)
     with sessions() as s:
         errors = dict(s.execute(select(channels.c.name, collection_state.c.last_error)
                                 .join(collection_state, collection_state.c.channel_id == channels.c.id)).all())
-        assert "Message Content Intent" in errors["empty"] and errors["ok"] is None
-        assert [r.body for r in week(s)] == ["정상"]
+        assert all("Message Content Intent" in e for e in errors.values()) and len(errors) == 2
+        assert week(s) == []
+
+
+def test_channel_made_private_after_enabling_is_not_collected_and_nothing_deleted(sessions):
+    fake, _ = world()
+    enable_all(sessions, fake)
+    run(sessions, fake)
+    fake.make_private("10")
+    fake.add_message("10", mid(50), KIM, "비밀 이야기", at=AT + timedelta(minutes=30))
+    reports = run(sessions, fake, NOW + timedelta(hours=1))
+    assert "공개 채널이 아닙니다" in reports[0].error
+    with sessions() as s:
+        bodies = {r.body for r in week(s)}
+    assert "비밀 이야기" not in bodies and len(bodies) == 3
 
 
 def test_discord_thread_becomes_one_digest_thread(sessions):

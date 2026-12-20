@@ -14,9 +14,9 @@ DISCORD_EPOCH_MS = 1420070400000
 VIEW_CHANNEL = 1 << 10
 CHANNEL_TYPES = {0, 5}  # 텍스트, 공지
 MESSAGE_TYPES = {0, 19}  # 일반, 답장 (스레드 시작 표시용 21은 제외)
-PUBLIC_THREAD = 11
+PUBLIC_THREADS = {10, 11}  # 공지 스레드, 공개 스레드 (비공개 12는 제외)
+MESSAGE_CONTENT_FLAGS = (1 << 18) | (1 << 19)  # GATEWAY_MESSAGE_CONTENT(_LIMITED)
 PAGE = 100
-INTENT_CHECK_MIN = 3
 MENTION = re.compile(r"<@!?(\d+)>")
 
 
@@ -29,6 +29,10 @@ class DiscordForbidden(RuntimeError):
 
 
 class MessageContentIntentOff(RuntimeError):
+    pass
+
+
+class ChannelNotPublic(RuntimeError):
     pass
 
 
@@ -80,6 +84,7 @@ class DiscordCollector:
         self._guild = guild_id
         self._profiles: dict[str, UserProfile] = {}
         self._active: list[dict] | None = None
+        self._intent_ok = False
 
     @classmethod
     def from_settings(cls, s) -> "DiscordCollector":
@@ -123,8 +128,11 @@ class DiscordCollector:
     def _body(self, raw: dict) -> str:
         names = {u["id"]: self._remember(u).display_name for u in raw.get("mentions") or []}
         text = MENTION.sub(lambda m: "@" + names.get(m.group(1), m.group(1)), raw.get("content") or "")
+        forwarded = [f"[전달] {(s.get('message') or {}).get('content', '')}"
+                     for s in raw.get("message_snapshots") or []]
+        stickers = [f"[스티커] {x.get('name', '')}" for x in raw.get("sticker_items") or []]
         files = [f"[첨부] {a.get('filename', '')}" for a in raw.get("attachments") or []]
-        return "\n".join(filter(None, [text, *files]))
+        return "\n".join(filter(None, [text, *forwarded, *stickers, *files]))
 
     def _to_message(self, parent_id: str, location_id: str, raw: dict, *, thread_key: str,
                     kind: str) -> Message:
@@ -139,12 +147,22 @@ class DiscordCollector:
             edited_at=dt_from_iso(edited) if edited else None,
         )
 
-    @staticmethod
-    def _check_intent(kept: list[dict]) -> None:
-        if len(kept) >= INTENT_CHECK_MIN and all(not r.get("content") and not r.get("attachments")
-                                                 for r in kept):
+    def _check_intent(self) -> None:
+        """꺼져 있으면 본문이 빈 채로 와서 조용히 저장되므로, 수집 전에 앱 설정을 확인한다."""
+        if self._intent_ok:
+            return
+        flags = int(self._api.get("/applications/@me").get("flags") or 0)
+        if not flags & MESSAGE_CONTENT_FLAGS:
             raise MessageContentIntentOff(
-                "메시지 본문이 모두 비어 있습니다. Discord 개발자 포털에서 봇의 Message Content Intent를 켜세요.")
+                "봇의 Message Content Intent가 꺼져 있어 본문을 읽을 수 없습니다. "
+                "Discord 개발자 포털의 Bot 메뉴에서 켜세요.")
+        self._intent_ok = True
+
+    def _check_public(self, channel_id: str) -> None:
+        """켠 뒤에 비공개로 바뀐 채널은 수집하지 않는다(아무것도 지우지 않고 채널 오류로 남김)."""
+        ch = self._api.get(f"/channels/{channel_id}")
+        if ch.get("type") not in CHANNEL_TYPES or not _is_public(ch, self._guild):
+            raise ChannelNotPublic(f"공개 채널이 아닙니다: #{ch.get('name', channel_id)}. 관리 화면에서 수집을 끄세요.")
 
     def _active_threads(self) -> list[dict]:
         if self._active is None:  # 길드 전체 목록이므로 수집기 하나에서 한 번만 받는다
@@ -170,7 +188,7 @@ class DiscordCollector:
         ids: list[str] = []
         for t in [*(t for t in self._active_threads() if t.get("parent_id") == channel_id),
                   *self._archived_threads(channel_id, oldest)]:
-            if t.get("type") == PUBLIC_THREAD and t["id"] not in ids:
+            if t.get("type") in PUBLIC_THREADS and t["id"] not in ids:
                 ids.append(t["id"])
         ids += [t for t in follow if t not in ids]
         return ids
@@ -178,6 +196,8 @@ class DiscordCollector:
     def collect(self, channel_external_id: str, oldest: datetime,
                 follow_threads: Sequence[str]) -> CollectResult:
         cid = channel_external_id
+        self._check_intent()
+        self._check_public(cid)
         kept = [(cid, r) for r in self._pages(cid, oldest) if self._keep(r)]
         scanned: set[str] = set()
         for tid in self._threads_to_scan(cid, oldest, follow_threads):
@@ -189,7 +209,6 @@ class DiscordCollector:
             except DiscordForbidden:
                 continue  # 권한이 사라짐: 아무것도 지우지 않는다
             scanned.add(tid)
-        self._check_intent([r for _, r in kept])
         out = [self._to_message(cid, loc, r, thread_key=r["id"] if loc == cid else loc,
                                 kind="message" if loc == cid else "reply")
                for loc, r in kept]

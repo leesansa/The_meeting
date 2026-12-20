@@ -131,22 +131,45 @@ def test_user_profile_falls_back_to_username_then_id():
     assert c.user_profile("999").display_name == "999"
 
 
-def test_all_empty_bodies_means_message_content_intent_off():
-    fake = FakeDiscord()
-    cid = channel(fake)
-    for i in range(3):
-        fake.add_message(cid, mid(OLDEST, i + 1), KIM, "", at=OLDEST)
-    with pytest.raises(MessageContentIntentOff, match="Message Content Intent"):
-        collector(fake).collect(cid, OLDEST, [])
-
-
-def test_a_few_empty_bodies_are_not_an_error():
+def test_intent_flag_off_raises_before_collecting():
     fake = FakeDiscord()
     cid = channel(fake)
     fake.add_message(cid, mid(OLDEST, 1), KIM, "", at=OLDEST)
-    fake.add_message(cid, mid(OLDEST, 2), KIM, "", at=OLDEST)
-    fake.add_message(cid, mid(OLDEST, 3), KIM, "정상", at=OLDEST)
-    assert len(collector(fake).collect(cid, OLDEST, []).messages) == 3
+    fake.message_content_intent = False
+    with pytest.raises(MessageContentIntentOff, match="Message Content Intent"):
+        collector(fake).collect(cid, OLDEST, [])
+    assert fake.requested(rf"/channels/{cid}/messages") == 0
+
+
+def test_empty_forwards_and_stickers_are_not_an_intent_error_and_get_a_body():
+    fake = FakeDiscord()
+    cid = channel(fake)
+    for i in range(3):
+        fake.add_message(cid, mid(OLDEST, i + 1), KIM, "", at=OLDEST,
+                         extra={"message_snapshots": [{"message": {"content": f"전달 {i}"}}]})
+    fake.add_message(cid, mid(OLDEST, 9), KIM, "", at=OLDEST, extra={"sticker_items": [{"name": "좋아요"}]})
+    bodies = sorted(m.body for m in collector(fake).collect(cid, OLDEST, []).messages)
+    assert bodies == ["[스티커] 좋아요", "[전달] 전달 0", "[전달] 전달 1", "[전달] 전달 2"]
+
+
+def test_application_flags_requested_once_per_collector():
+    fake = FakeDiscord()
+    channel(fake, "10")
+    channel(fake, "11")
+    c = collector(fake)
+    c.collect("10", OLDEST, [])
+    c.collect("11", OLDEST, [])
+    assert fake.requested(r"/applications/@me") == 1
+
+
+def test_channel_turned_private_is_refused_without_collecting():
+    fake = FakeDiscord()
+    cid = channel(fake)
+    fake.add_message(cid, mid(OLDEST, 1), KIM, "비밀", at=OLDEST)
+    fake.make_private(cid)
+    with pytest.raises(Exception, match="공개 채널이 아닙니다"):
+        collector(fake).collect(cid, OLDEST, [])
+    assert fake.requested(rf"/channels/{cid}/messages") == 0
 
 
 # --- Task 3: 스레드 ---
@@ -223,3 +246,12 @@ def test_active_thread_list_requested_once_per_collector():
     c.collect("10", OLDEST, [])
     c.collect("11", OLDEST, [])
     assert fake.requested(r"/guilds/G1/threads/active") == 1
+
+
+def test_announcement_channel_threads_are_collected():
+    fake = FakeDiscord()
+    fake.add_channel("20", "notice", type=5)
+    fake.add_thread("901", "20", type=10)
+    fake.add_message("901", mid(OLDEST, 1), LEE, "공지 답글", at=OLDEST + timedelta(hours=1))
+    r = collector(fake).collect("20", OLDEST, [])
+    assert [m.body for m in r.messages] == ["공지 답글"] and "901" in r.scanned_threads

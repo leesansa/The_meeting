@@ -59,8 +59,8 @@ class NotionCollector:
     def from_settings(cls, s) -> "NotionCollector":
         if not s.notion_reader_token:
             raise ValueError("MEETING_NOTION_READER_TOKEN을 설정하세요")
-        from notion_client import Client
-        return cls(Client(auth=s.notion_reader_token), NotionCaller(),
+        from meeting.notion_api import make_client
+        return cls(make_client(s.notion_reader_token), NotionCaller(),
                    exclude_ids=[s.notion_digest_database_id])
 
     # --- 개체와 조상 ---
@@ -213,7 +213,8 @@ class NotionCollector:
             resp = self._call(self._client.search, **kw)
             self._recent += resp.get("results", [])
             self._recent_cursor = resp.get("next_cursor")
-            self._recent_done = not resp.get("has_more")
+            # 커서 없이 has_more만 참인 응답이 와도 처음부터 다시 받지 않는다
+            self._recent_done = not resp.get("has_more") or not self._recent_cursor
         return [p for p in self._recent if _dt(p["last_edited_time"]) >= oldest]
 
     def channel_of(self, page_id: str) -> str | None:

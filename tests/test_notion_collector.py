@@ -216,3 +216,28 @@ def test_channel_that_cannot_be_seen_is_an_error():
     ws.hide("p-b")
     with pytest.raises(RuntimeError, match="볼 수 없습니다"):
         collector(ws).collect("p-b", OLDEST, [])
+
+
+def test_recent_pages_stops_without_cursor():
+    ws = base_ws()  # 모든 페이지가 기준 시각보다 새로워야 검색을 계속 넘긴다
+    ws.add_page("p-a", "A", parent=("workspace", ""), created_by="u-kim", created_at=NEW)
+    ws.add_page("p-new", "새 글", parent=("page_id", "p-a"), created_by="u-kim", created_at=NEW)
+    real = ws.client.search
+
+    def broken_search(**kw):
+        r = real(**kw)
+        return {**r, "has_more": True, "next_cursor": None}
+
+    ws.client.search = broken_search
+    calls = []
+    real_count = ws.count
+
+    def guarded(**kw):
+        calls.append(1)
+        if len(calls) > 5:
+            raise AssertionError("search loops forever")
+        return broken_search(**kw)
+
+    ws.client.search = guarded
+    collector(ws).collect("p-a", OLDEST, [])
+    assert len(calls) == 1 and real_count("search") == 1

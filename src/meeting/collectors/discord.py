@@ -13,7 +13,8 @@ API_BASE = "https://discord.com/api/v10"
 DISCORD_EPOCH_MS = 1420070400000
 VIEW_CHANNEL = 1 << 10
 CHANNEL_TYPES = {0, 5}  # 텍스트, 공지
-MESSAGE_TYPES = {0, 19}  # 일반, 답장
+MESSAGE_TYPES = {0, 19}  # 일반, 답장 (스레드 시작 표시용 21은 제외)
+PUBLIC_THREAD = 11
 PAGE = 100
 INTENT_CHECK_MIN = 3
 MENTION = re.compile(r"<@!?(\d+)>")
@@ -78,6 +79,7 @@ class DiscordCollector:
         self._api = api
         self._guild = guild_id
         self._profiles: dict[str, UserProfile] = {}
+        self._active: list[dict] | None = None
 
     @classmethod
     def from_settings(cls, s) -> "DiscordCollector":
@@ -144,10 +146,51 @@ class DiscordCollector:
             raise MessageContentIntentOff(
                 "메시지 본문이 모두 비어 있습니다. Discord 개발자 포털에서 봇의 Message Content Intent를 켜세요.")
 
+    def _active_threads(self) -> list[dict]:
+        if self._active is None:  # 길드 전체 목록이므로 수집기 하나에서 한 번만 받는다
+            self._active = self._api.get(f"/guilds/{self._guild}/threads/active").get("threads", [])
+        return self._active
+
+    def _archived_threads(self, channel_id: str, oldest: datetime) -> Iterator[dict]:
+        before = None
+        while True:
+            resp = self._api.get(f"/channels/{channel_id}/threads/archived/public", limit=PAGE,
+                                 **({"before": before} if before else {}))
+            threads = resp.get("threads", [])
+            for t in threads:
+                stamp = (t.get("thread_metadata") or {}).get("archive_timestamp")
+                if stamp and dt_from_iso(stamp) < oldest:
+                    return
+                yield t
+            if not resp.get("has_more") or not threads:
+                return
+            before = threads[-1]["thread_metadata"]["archive_timestamp"]
+
+    def _threads_to_scan(self, channel_id: str, oldest: datetime, follow: Sequence[str]) -> list[str]:
+        ids: list[str] = []
+        for t in [*(t for t in self._active_threads() if t.get("parent_id") == channel_id),
+                  *self._archived_threads(channel_id, oldest)]:
+            if t.get("type") == PUBLIC_THREAD and t["id"] not in ids:
+                ids.append(t["id"])
+        ids += [t for t in follow if t not in ids]
+        return ids
+
     def collect(self, channel_external_id: str, oldest: datetime,
                 follow_threads: Sequence[str]) -> CollectResult:
-        kept = [r for r in self._pages(channel_external_id, oldest) if self._keep(r)]
-        self._check_intent(kept)
-        out = [self._to_message(channel_external_id, channel_external_id, r, thread_key=r["id"], kind="message")
-               for r in kept]
-        return CollectResult(messages=out)
+        cid = channel_external_id
+        kept = [(cid, r) for r in self._pages(cid, oldest) if self._keep(r)]
+        scanned: set[str] = set()
+        for tid in self._threads_to_scan(cid, oldest, follow_threads):
+            try:
+                kept += [(tid, r) for r in self._pages(tid, oldest) if self._keep(r)]
+            except DiscordNotFound:
+                scanned.add(tid)  # 스레드가 지워짐: 저장된 답글을 삭제로 표시하게 한다
+                continue
+            except DiscordForbidden:
+                continue  # 권한이 사라짐: 아무것도 지우지 않는다
+            scanned.add(tid)
+        self._check_intent([r for _, r in kept])
+        out = [self._to_message(cid, loc, r, thread_key=r["id"] if loc == cid else loc,
+                                kind="message" if loc == cid else "reply")
+               for loc, r in kept]
+        return CollectResult(messages=out, scanned_threads=scanned)

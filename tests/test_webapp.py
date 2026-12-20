@@ -35,3 +35,20 @@ def test_resolve_period_handles_cleared_and_single_dates():
     assert resolve_period((), now) == (date(2026, 12, 13), date(2026, 12, 20))
     assert resolve_period((date(2026, 12, 1),), now) == (date(2026, 12, 1), date(2026, 12, 1))
     assert resolve_period((date(2026, 12, 1), date(2026, 12, 5)), now) == (date(2026, 12, 1), date(2026, 12, 5))
+
+
+def test_list_digests_newest_first_with_notion_url(session):
+    from datetime import date
+    from sqlalchemy import insert
+    from meeting.db.tables import digests
+    from meeting.webapp.views import list_digests
+
+    def add(ws, page_id):
+        session.execute(insert(digests).values(week_start=ws, period_end=datetime(2026, 12, 20),
+                                               content_md="# 자료", model="m", notion_page_id=page_id,
+                                               created_at=datetime(2026, 12, 20), updated_at=datetime(2026, 12, 20)))
+    add(date(2026, 12, 7), "1a2b-3c")
+    add(date(2026, 12, 14), None)
+    rows = list_digests(session)
+    assert [r.week_start for r in rows] == [date(2026, 12, 14), date(2026, 12, 7)]
+    assert rows[0].notion_url is None and rows[1].notion_url == "https://www.notion.so/1a2b3c"

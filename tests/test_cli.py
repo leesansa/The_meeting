@@ -19,3 +19,15 @@ def test_collect_exit_code_is_1_when_any_channel_failed(monkeypatch, capsys):
 def test_collect_exit_code_is_0_when_all_ok(monkeypatch):
     _patch(monkeypatch, [ChannelReport(1, saved=3)])
     assert cli.main(["collect", "slack"]) == 0
+
+
+def test_digest_exit_code_is_1_when_llm_down(monkeypatch, capsys):
+    from meeting.llm import LLMUnavailable
+
+    def down(*a, **kw):
+        raise LLMUnavailable("사내 LLM 서버에 연결할 수 없습니다 (http://llm:8000/v1)")
+    monkeypatch.setattr(cli, "_settings", lambda: None)
+    monkeypatch.setattr(cli, "_sessions", lambda settings: None)
+    monkeypatch.setattr(cli, "_run_digest", down)
+    assert cli.main(["digest"]) == 1
+    assert "주간 자료 생성을 미룹니다" in capsys.readouterr().out

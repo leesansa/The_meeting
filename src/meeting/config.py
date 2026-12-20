@@ -17,6 +17,9 @@ class Settings(BaseSettings):
     rescan_days: int = 7
     initial_backfill_days: int = 30
     thread_followup_days: int = 30
+    # 3단계: Discord (봇 토큰, 서버 ID)
+    discord_bot_token: str = ""
+    discord_guild_id: str = ""
 
     # 2단계: 사내 LLM (외부 LLM 주소는 거부됨)
     llm_base_url: str = "http://localhost:8000/v1"

@@ -1,6 +1,7 @@
 from functools import lru_cache
 from typing import Literal
 
+from pydantic import Field
 from pydantic_settings import BaseSettings, SettingsConfigDict
 
 
@@ -33,6 +34,13 @@ class Settings(BaseSettings):
     notion_digest_database_id: str = ""
     # 4단계: Notion 수집용 연동(읽기 전용, 게시용과 따로)
     notion_reader_token: str = ""
+    # 5단계: 운영 자동화 (스케줄은 한국 시간 cron)
+    schedule_collect_cron: str = "0 3 * * *"
+    schedule_digest_cron: str = "0 16 * * fri"
+    retention_days: int = Field(365, ge=31)
+    ops_slack_channel: str = ""  # 실패 알림을 보낼 Slack 채널 ID (비우면 로그에만 남김)
+    digest_retry_minutes: int = 60
+    digest_max_retries: int = 3
 
     @property
     def llm_allowed_domain_list(self) -> tuple[str, ...]:

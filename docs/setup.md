@@ -58,7 +58,7 @@ python -m venv .venv && .venv/bin/pip install -e .
 
 ## 7. 사내 LLM 서버 (vLLM)
 
-대화 내용은 사내 서버 밖으로 나가지 않습니다. 외부 LLM 주소(OpenAI, Anthropic 등)를 넣으면 실행이 거부됩니다.
+대화 내용은 사내 서버 밖으로 나가지 않습니다. LLM 주소는 `localhost`, 사설 IP(10.x, 172.16~31.x, 192.168.x), 또는 `MEETING_LLM_ALLOWED_DOMAINS`에 등록한 사내 도메인만 허용됩니다. 그 밖의 주소(OpenAI, Anthropic 등 외부 서비스 포함)를 넣으면 실행이 거부됩니다.
 
 1. GPU가 있는 사내 서버에 vLLM을 띄웁니다.
 
@@ -75,7 +75,11 @@ python -m venv .venv && .venv/bin/pip install -e .
    MEETING_LLM_BASE_URL=http://<GPU 서버>:8000/v1
    MEETING_LLM_MODEL=<모델 이름>
    MEETING_LLM_API_KEY=<사내용 임의 키>
+   # GPU 서버를 IP가 아닌 사내 도메인으로 부를 때만 (쉼표로 여러 개)
+   MEETING_LLM_ALLOWED_DOMAINS=<사내 도메인, 예: corp.internal>
    ```
+
+3. `MEETING_DIGEST_MAX_CHARS`(기본 6000)는 한 번에 모델에 보내는 대화 글자 수입니다. 한국어는 대략 한 글자가 토큰 1개 이상이므로, 모델의 입력 한도(context length)가 8k 토큰 이하라면 3000 정도로 낮추세요. 한도를 넘긴 스레드는 "요약하지 못한 스레드"로 표시됩니다.
 
 ## 8. 모델 고르기
 

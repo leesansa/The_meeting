@@ -56,8 +56,11 @@ def _llm_eval(sessions, settings, *, models: list[str], week_start, threads: int
     from meeting.digest.evaluate import evaluate_models
     from meeting.llm import OpenAICompatibleClient
 
-    clients = [OpenAICompatibleClient(settings.llm_base_url, m, settings.llm_api_key, settings.llm_timeout_s)
+    clients = [OpenAICompatibleClient(settings.llm_base_url, m, settings.llm_api_key, settings.llm_timeout_s,
+                                      allowed_domains=settings.llm_allowed_domain_list)
                for m in models]
+    for c in clients:
+        c.check()  # 서버가 꺼져 있으면 여기서 멈춘다 (main에서 LLMUnavailable 처리)
     with sessions() as s:
         report = evaluate_models(s, clients, week_start=week_start, now=datetime.now(UTC),
                                  max_threads=threads, max_chars=settings.digest_max_chars)
@@ -98,13 +101,18 @@ def main(argv: list[str] | None = None) -> int:
         except LLMUnavailable as e:
             print(f"{e}\n주간 자료 생성을 미룹니다.")
             return 1
-        print(f"주간 자료 저장: {r.week_start} 주 (id={r.digest_id}), Notion 페이지: {r.notion_page_id or '게시 안 함'}"
+        print(f"주간 자료 저장: {r.week_start} 주 (id={r.digest_id}), Notion 페이지: {(r.notion_page_id if not args.no_publish else None) or '게시 안 함'}"
               + (f", 요약 실패 스레드 {r.failed_threads}건" if r.failed_threads else ""))
         return 0
 
     if args.command == "llm-eval":
-        _llm_eval(sessions, settings, models=[m.strip() for m in args.models.split(",") if m.strip()],
-                  week_start=args.week, threads=args.threads, out=args.out)
+        from meeting.llm import LLMUnavailable
+        try:
+            _llm_eval(sessions, settings, models=[m.strip() for m in args.models.split(",") if m.strip()],
+                      week_start=args.week, threads=args.threads, out=args.out)
+        except LLMUnavailable as e:
+            print(e)
+            return 1
         return 0
 
     collector = _collector(args.platform, settings)

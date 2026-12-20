@@ -75,3 +75,22 @@ def test_long_thread_summarized_per_chunk_and_merged(long_thread):
 def test_llm_unavailable_propagates(thread_m1_m2):
     with pytest.raises(LLMUnavailable):
         summarize_thread(FakeLLM([LLMUnavailable("down")]), thread_m1_m2, 6000)
+
+
+def test_thread_with_any_failed_chunk_counts_as_failed(long_thread):
+    r1 = json.dumps({"summary": {"text": "앞부분", "refs": ["m0"]}, "decisions": [],
+                     "open_issues": [], "todos": []}, ensure_ascii=False)
+    s = summarize_thread(FakeLLM([r1, "깨짐", "또 깨짐"]), long_thread, 1500)
+    assert s is None
+
+
+def test_thread_with_no_surviving_items_counts_as_failed(thread_m1_m2):
+    bad = json.dumps({"summary": {"text": "지어냄", "refs": ["m999"]}, "decisions": [],
+                      "open_issues": [], "todos": []}, ensure_ascii=False)
+    s, dropped = summarize_thread_with_stats(FakeLLM([bad]), thread_m1_m2, 6000)
+    assert s is None and dropped == 1
+
+
+def test_bad_request_fails_only_that_thread(thread_m1_m2):
+    from meeting.llm import LLMRequestError
+    assert summarize_thread(FakeLLM([LLMRequestError("context too long")]), thread_m1_m2, 6000) is None

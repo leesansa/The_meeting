@@ -75,7 +75,10 @@ class NotionPublisher:
         for i in range(0, len(blocks), BATCH):
             self._call(self._client.blocks.children.append, block_id=page_id, children=blocks[i:i + BATCH])
 
-    def publish(self, title: str, week_start: date, blocks: list[dict], page_id: str | None) -> str:
+    def publish(self, title: str, week_start: date, blocks: list[dict], page_id: str | None,
+                on_created=None) -> str:
+        """on_created(page_id)는 새 페이지를 만든 직후, 나머지 블록을 붙이기 전에 불린다.
+        그래야 중간에 실패해도 다음 실행이 같은 페이지를 갱신한다(중복 페이지 없음)."""
         props = self._properties(title, week_start)
         if self._live_page(page_id):
             self._call(self._client.pages.update, page_id=page_id, properties=props)
@@ -85,5 +88,7 @@ class NotionPublisher:
         created = self._call(self._client.pages.create, parent={"database_id": self._db},
                              properties=props, children=blocks[:BATCH])
         new_id = created["id"]
+        if on_created is not None:
+            on_created(new_id)
         self._append(new_id, blocks[BATCH:])
         return new_id

@@ -24,6 +24,8 @@ def week_bounds(now: datetime, week_start: date | None = None) -> tuple[date, da
         week_start = today - timedelta(days=today.weekday())
     elif week_start.weekday() != 0:
         raise ValueError(f"--week에는 월요일 날짜를 주세요: {week_start}")
+    elif week_start > now.astimezone(KST).date():
+        raise ValueError(f"--week에 아직 오지 않은 주를 줄 수 없습니다: {week_start}")
     start = datetime.combine(week_start, time.min, tzinfo=KST).astimezone(UTC)
     end = min(now.astimezone(UTC), start + timedelta(days=7))
     return week_start, start, end
@@ -44,6 +46,9 @@ def generate_digest(session: Session, llm: LLMClient, *, week_start: date | None
                     max_chars: int) -> tuple[Digest, dict[str, str]]:
     ws, start, end = week_bounds(now, week_start)
     threads = load_threads(session, start, end)
+    activity = _activity(session, start, end)
+    # LLM 작업은 몇 시간 걸릴 수 있다. DB 트랜잭션과 연결을 그동안 붙잡지 않도록 먼저 돌려준다.
+    session.rollback()
     links = {m.ref: m.permalink for t in threads for m in t.messages}
     summaries, failed = [], 0
     for t in threads:
@@ -54,7 +59,7 @@ def generate_digest(session: Session, llm: LLMClient, *, week_start: date | None
             summaries.append(s)
     topics = group_topics(llm, summaries, max_chars)
     digest = Digest(ws, start.astimezone(KST), end.astimezone(KST), topics, summaries,
-                    _activity(session, start, end), failed, llm.model)
+                    activity, failed, llm.model)
     return digest, links
 
 
@@ -86,10 +91,14 @@ def run_digest(sessions: sessionmaker, llm: LLMClient, publisher: NotionPublishe
         row = s.execute(select(digests.c.id, digests.c.notion_page_id)
                         .where(digests.c.week_start == digest.week_start)).one()
 
+    def save_page_id(pid: str) -> None:
+        with sessions.begin() as s:
+            s.execute(digests.update().where(digests.c.id == row.id).values(notion_page_id=pid))
+
     page_id = row.notion_page_id
     if publisher is not None:
         page_id = publisher.publish(digest_title(digest), digest.week_start,
-                                    render_notion_blocks(digest, links), row.notion_page_id)
-        with sessions.begin() as s:
-            s.execute(digests.update().where(digests.c.id == row.id).values(notion_page_id=page_id))
+                                    render_notion_blocks(digest, links), row.notion_page_id,
+                                    on_created=save_page_id)
+        save_page_id(page_id)
     return DigestResult(digest.week_start, row.id, page_id, digest.failed_threads)

@@ -4,7 +4,7 @@ import re
 from dataclasses import dataclass
 
 from meeting.digest.threads import Thread, chunk_thread, thread_text
-from meeting.llm import LLMClient
+from meeting.llm import LLMClient, LLMRequestError
 
 SUMMARY_SYSTEM_PROMPT = """당신은 사내 주간 회의 자료 작성을 돕는 보조입니다.
 아래에 한 채널의 대화 스레드가 주어집니다. 각 줄은 [메시지ID] 작성자 (시각): 본문 형식입니다.
@@ -109,6 +109,8 @@ def _ask(llm: LLMClient, user: str) -> dict | None:
     for prompt in (user, user + RETRY_SUFFIX):
         try:
             data = parse_json_object(llm.complete(SUMMARY_SYSTEM_PROMPT, prompt))
+        except LLMRequestError:
+            return None  # 이 요청만 거절됨(예: 입력 한도 초과). 다시 보내도 같다.
         except (ValueError, json.JSONDecodeError):
             continue
         if REQUIRED_KEYS <= data.keys():
@@ -125,20 +127,18 @@ def summarize_thread_with_stats(llm: LLMClient, thread: Thread,
                                 max_chars: int) -> tuple[ThreadSummary | None, int]:
     summary, decisions, issues, todos = [], [], [], []
     dropped = 0
-    ok = False
     for chunk in chunk_thread(thread, max_chars):
         data = _ask(llm, f"채널: #{chunk.channel_name} ({chunk.platform})\n\n{thread_text(chunk)}")
         if data is None:
-            continue
-        ok = True
+            return None, dropped  # 일부만 요약하면 빠진 내용을 알 수 없으므로 스레드 전체를 실패로 센다.
         v = _Validator({m.ref for m in chunk.messages})
         summary += filter(None, [v.item(data.get("summary"))])
         decisions += filter(None, map(v.item, _list(data, "decisions")))
         issues += filter(None, map(v.item, _list(data, "open_issues")))
         todos += filter(None, map(v.todo, _list(data, "todos")))
         dropped += v.dropped
-    if not ok:
-        return None, dropped
+    if not (summary or decisions or issues or todos):
+        return None, dropped  # 근거가 맞는 항목이 하나도 없으면 실패로 센다.
     return ThreadSummary(thread.key, thread.platform, thread.channel_name,
                          summary, decisions, issues, todos), dropped
 

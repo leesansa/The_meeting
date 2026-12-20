@@ -3,6 +3,8 @@ import re
 from collections.abc import Iterator, Sequence
 from datetime import UTC, datetime
 
+from slack_sdk.errors import SlackApiError
+
 from meeting.domain import ChannelInfo, CollectResult, Message, UserProfile
 
 KEEP_SUBTYPES = {None, "thread_broadcast", "file_share"}
@@ -52,7 +54,12 @@ class SlackCollector:
 
     def user_profile(self, external_id: str) -> UserProfile:
         if external_id not in self._profiles:
-            user = self._client.users_info(user=external_id)["user"]
+            try:
+                user = self._client.users_info(user=external_id)["user"]
+            except SlackApiError:
+                # 외부(Slack Connect) 사용자 등 조회 실패: 채널 전체를 막지 않고 ID로 표시
+                self._profiles[external_id] = UserProfile(external_id, external_id, None)
+                return self._profiles[external_id]
             profile = user.get("profile") or {}
             name = profile.get("display_name") or user.get("real_name") or external_id
             self._profiles[external_id] = UserProfile(external_id, name, profile.get("email"))
@@ -94,7 +101,8 @@ class SlackCollector:
         out: list[Message] = []
         threads: list[str] = []
         for page in self._pages(self._client.conversations_history,
-                                channel=channel_external_id, oldest=oldest_ts, limit=200):
+                                channel=channel_external_id, oldest=oldest_ts,
+                                inclusive=True, limit=200):
             for raw in page.get("messages", []):
                 if raw.get("reply_count", 0) > 0:
                     threads.append(raw["ts"])

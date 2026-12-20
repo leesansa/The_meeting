@@ -100,3 +100,19 @@ def test_user_profile_falls_back_to_real_name_and_caches(collector, fake_client)
     collector.user_profile("U2")
     assert len(fake_client.calls["users_info"]) == 1
     assert collector.user_profile("U3").email is None
+
+
+def test_history_is_inclusive_of_oldest(collector, fake_client):
+    # 조용한 채널: 커서가 마지막 메시지의 ts와 같을 때 그 메시지가 빠지면 '삭제'로 잘못 표시된다
+    collector.collect("C1", OLDEST, [])
+    assert fake_client.calls["conversations_history"][0]["inclusive"] is True
+
+
+def test_failed_user_lookup_falls_back_to_raw_id(collector, fake_client):
+    from slack_sdk.errors import SlackApiError
+
+    def boom(**kw):
+        raise SlackApiError("user_not_found", {"ok": False, "error": "user_not_found"})
+    fake_client.users_info = boom
+    p = collector.user_profile("UEXT")
+    assert (p.external_id, p.display_name, p.email) == ("UEXT", "UEXT", None)

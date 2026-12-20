@@ -8,7 +8,7 @@
    - `channels:history` (공개 채널 메시지)
    - `users:read`, `users:read.email` (작성자 이름과 이메일)
 3. **Install to Workspace** 후 `xoxb-` 로 시작하는 Bot Token을 `.env` 의 `MEETING_SLACK_BOT_TOKEN` 에 넣습니다.
-4. 로그인용: **OpenID Connect → Redirect URLs** 에 조회 화면 주소 + `/oauth2callback` 을 등록하고, **Basic Information** 의 Client ID / Client Secret 을 `.streamlit/secrets.toml` 에 넣습니다 (`.streamlit/secrets.toml.example` 참고).
+4. 로그인용: `.env` 의 `MEETING_SLACK_TEAM_ID` 에 회사 워크스페이스 ID(T로 시작)를 넣습니다. 다른 워크스페이스 계정이나 이메일 인증이 안 된 계정은 로그인이 거부됩니다. 이어서 **OpenID Connect → Redirect URLs** 에 조회 화면 주소 + `/oauth2callback` 을 등록하고, **Basic Information** 의 Client ID / Client Secret 을 `.streamlit/secrets.toml` 에 넣습니다 (`.streamlit/secrets.toml.example` 참고).
 5. 수집할 채널마다 `/invite @앱이름` 으로 봇을 초대합니다.
 6. 수집하는 채널에는 **"이 채널은 회의 자료용으로 수집됩니다"** 라는 안내를 고정 메시지로 남깁니다.
 

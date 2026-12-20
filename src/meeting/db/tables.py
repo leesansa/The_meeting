@@ -60,6 +60,7 @@ messages = Table(
     UniqueConstraint("platform", "source_id", name="uq_source"),
     Index("ix_identity_time", "identity_id", "created_at"),
     Index("ix_channel_time", "channel_id", "created_at"),
+    Index("ix_messages_created_at", "created_at"),  # 보관 기간 정리 (0005)
 )
 
 collection_state = Table(

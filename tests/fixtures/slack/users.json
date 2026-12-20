@@ -1,0 +1,3 @@
+{"U1": {"ok": true, "user": {"id": "U1", "real_name": "Kim Minsu", "profile": {"display_name": "김민수", "email": "kim@x.com"}}},
+ "U2": {"ok": true, "user": {"id": "U2", "real_name": "이지은", "profile": {"display_name": "", "email": "lee@x.com"}}},
+ "U3": {"ok": true, "user": {"id": "U3", "real_name": "Guest", "profile": {"display_name": "guest"}}}}

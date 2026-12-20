@@ -21,6 +21,7 @@ class FakeWorkspace:
         self.users_: dict[str, dict] = {}
         self.comments_: dict[str, list[dict]] = {}
         self.hidden: set[str] = set()
+        self.comment_errors: dict[str, str] = {}  # 페이지 ID → 댓글 목록 요청 시 낼 오류 코드
         self.calls: list[tuple[str, dict]] = []
         c = self.client = _NS()
         c.search = self._search
@@ -134,6 +135,10 @@ class FakeWorkspace:
 
     def _comments(self, block_id, start_cursor=None, page_size=100):
         self.calls.append(("comments.list", {"block_id": block_id}))
+        code = next((v for k, v in self.comment_errors.items()
+                     if k.replace("-", "") == block_id.replace("-", "")), None)
+        if code:
+            raise notion_error(code, 404 if code == "object_not_found" else 403)
         key = next((k for k in self.comments_ if k.replace("-", "") == block_id.replace("-", "")), None)
         items = self.comments_.get(key, [])
         start = int(start_cursor or 0)

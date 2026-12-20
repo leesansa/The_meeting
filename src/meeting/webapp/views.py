@@ -10,7 +10,8 @@ from sqlalchemy.orm import Session
 
 from meeting.auth import Role, apply_role_change, log_access
 from meeting.channels import apply_channel_toggle, sync_channels
-from meeting.db.tables import access_log, channels, collection_state, digests, identities, people
+from meeting.identity import apply_identity_link, link_candidates
+from meeting.db.tables import access_log, channels, collection_state, digests, people
 from meeting.messages import KST, MessageRow, search_messages
 
 CSV_HEADER = ["시각", "플랫폼", "채널", "작성자", "본문", "원문"]
@@ -107,20 +108,25 @@ def search_view(session: Session, viewer: tuple[int, Role]) -> None:
                        mime="text/csv", on_click=_log_export)
 
 
-def admin_view(session: Session, admin: tuple[int, Role], slack_collector_factory) -> None:
+PLATFORM_LABELS = {"slack": "Slack", "discord": "Discord", "notion": "Notion"}
+
+
+def admin_view(session: Session, admin: tuple[int, Role], collector_factories: dict) -> None:
+    """collector_factories: 플랫폼 이름 → 수집기를 만드는 함수 (토큰이 설정된 플랫폼만)."""
     st.header("관리")
     if notice := st.session_state.pop("_admin_notice", None):
         st.warning(notice)
 
     st.subheader("수집 채널")
-    if st.button("Slack 채널 목록 새로고침"):
-        try:
-            sync_channels(session, "slack", slack_collector_factory().list_channels())
-            session.commit()
-            st.success("채널 목록을 가져왔습니다. 새 채널은 꺼진 상태입니다.")
-        except Exception as e:
-            session.rollback()
-            st.error(f"채널 목록을 가져오지 못했습니다: {e}")
+    for platform, factory in collector_factories.items():
+        if st.button(f"{PLATFORM_LABELS.get(platform, platform)} 채널 목록 새로고침"):
+            try:
+                sync_channels(session, platform, factory().list_channels())
+                session.commit()
+                st.success("채널 목록을 가져왔습니다. 새 채널은 꺼진 상태입니다.")
+            except Exception as e:
+                session.rollback()
+                st.error(f"채널 목록을 가져오지 못했습니다: {e}")
     rows = session.execute(
         select(channels.c.id, channels.c.platform, channels.c.name, channels.c.enabled,
                collection_state.c.last_run_at, collection_state.c.last_error)
@@ -162,11 +168,30 @@ def admin_view(session: Session, admin: tuple[int, Role], slack_collector_factor
                      format_func=ROLE_LABELS.get, key=key,
                      on_change=_change_role, args=(p.id, current, key))
 
-    st.subheader("미확인 사용자 (사내 이메일과 연결되지 않은 계정)")
-    unknown = session.execute(select(identities.c.platform, identities.c.external_id,
-                                     identities.c.display_name)
-                              .where(identities.c.person_id.is_(None))).all()
-    st.dataframe([dict(r._mapping) for r in unknown], hide_index=True) if unknown else st.caption("없음")
+    st.subheader("계정 연결")
+    st.caption("Discord 계정과 사내 이메일로 연결되지 않은 계정입니다. 사람을 고르면 그 사람의 발언으로 합쳐집니다. "
+               "잘못 연결했다면 '(연결 안 함)'으로 되돌리세요. 바꾼 기록은 조회 기록에 남습니다.")
+    choices = [None] + [p.id for p in session.execute(select(people.c.id).order_by(people.c.name))]
+    labels = {p.id: f"{p.name} ({p.email})" for p in session.execute(select(people.c.id, people.c.name,
+                                                                            people.c.email))}
+
+    def _link(identity_id: int, expected: int | None, key: str) -> None:
+        with sessions.begin() as s:
+            ok = apply_identity_link(s, admin, identity_id, expected_person_id=expected,
+                                     person_id=st.session_state[key])
+        if not ok:
+            st.session_state["_admin_notice"] = "다른 관리자가 먼저 바꿔서 적용하지 않았습니다. 최신 상태로 다시 표시합니다."
+
+    candidates = link_candidates(session)
+    if not candidates:
+        st.caption("없음")
+    for c in candidates:
+        key = f"link-{c.identity_id}-{c.person_id}"
+        st.selectbox(f"{PLATFORM_LABELS.get(c.platform, c.platform)} · {c.display_name or c.external_id} "
+                     f"({c.external_id}, 발언 {c.message_count}건)",
+                     choices, index=choices.index(c.person_id) if c.person_id in choices else 0,
+                     format_func=lambda v: "(연결 안 함)" if v is None else labels.get(v, str(v)),
+                     key=key, on_change=_link, args=(c.identity_id, c.person_id, key))
 
     st.subheader("최근 조회 기록 (100건)")
     logs = session.execute(

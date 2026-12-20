@@ -5,6 +5,7 @@
 import streamlit as st
 
 from meeting.auth import Role, can_view, login_email, oidc_identity_ok, resolve_role
+from meeting.collectors.discord import DiscordCollector
 from meeting.collectors.slack import SlackCollector
 from meeting.config import get_settings
 from meeting.db.engine import make_engine, session_factory
@@ -32,6 +33,16 @@ def _oidc_email(team_id: str) -> str | None:
             st.logout()
         st.stop()
     return claims.get("email")
+
+
+def _collector_factories(settings) -> dict:
+    """토큰이 설정된 플랫폼만 채널 목록 새로고침 버튼을 보여준다."""
+    factories = {}
+    if settings.slack_bot_token:
+        factories["slack"] = lambda: SlackCollector.from_settings(settings)
+    if settings.discord_bot_token and settings.discord_guild_id:
+        factories["discord"] = lambda: DiscordCollector.from_settings(settings)
+    return factories
 
 
 def main() -> None:
@@ -73,7 +84,7 @@ def main() -> None:
         elif page == "주간 자료":
             digests_view(s, (person_id, role))
         else:
-            admin_view(s, (person_id, Role.ADMIN), lambda: SlackCollector.from_settings(settings))
+            admin_view(s, (person_id, Role.ADMIN), _collector_factories(settings))
 
 
 main()

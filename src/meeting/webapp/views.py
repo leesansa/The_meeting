@@ -1,5 +1,6 @@
 """조회 화면과 관리 화면 (설계 5.5)."""
 import csv
+from dataclasses import dataclass
 import io
 from datetime import UTC, date, datetime, timedelta
 
@@ -9,7 +10,7 @@ from sqlalchemy.orm import Session
 
 from meeting.auth import Role, apply_role_change, log_access
 from meeting.channels import apply_channel_toggle, sync_channels
-from meeting.db.tables import access_log, channels, collection_state, identities, people
+from meeting.db.tables import access_log, channels, collection_state, digests, identities, people
 from meeting.messages import KST, MessageRow, search_messages
 
 CSV_HEADER = ["시각", "플랫폼", "채널", "작성자", "본문", "원문"]
@@ -175,3 +176,42 @@ def admin_view(session: Session, admin: tuple[int, Role], slack_collector_factor
     ).all()
     st.dataframe([{"시각(UTC)": l.created_at, "사람": l.name, "작업": l.action, "조건": l.params}
                   for l in logs], hide_index=True)
+
+
+@dataclass(frozen=True)
+class DigestRow:
+    id: int
+    week_start: date
+    period_end_kst: datetime
+    model: str
+    notion_url: str | None
+    content_md: str
+
+
+def list_digests(session: Session, limit: int = 52) -> list[DigestRow]:
+    rows = session.execute(
+        select(digests.c.id, digests.c.week_start, digests.c.period_end, digests.c.model,
+               digests.c.notion_page_id, digests.c.content_md)
+        .order_by(digests.c.week_start.desc()).limit(limit)
+    )
+    return [
+        DigestRow(r.id, r.week_start, r.period_end.replace(tzinfo=UTC).astimezone(KST), r.model,
+                  f"https://www.notion.so/{r.notion_page_id.replace('-', '')}" if r.notion_page_id else None,
+                  r.content_md)
+        for r in rows
+    ]
+
+
+def digests_view(session: Session, viewer: tuple[int, Role]) -> None:
+    st.header("주간 회의 자료")
+    log_access(session, viewer[0], "view_digests", {})
+    session.commit()
+    rows = list_digests(session)
+    if not rows:
+        st.info("아직 만들어진 주간 자료가 없습니다. `python -m meeting digest`로 만들 수 있습니다.")
+        return
+    for i, r in enumerate(rows):
+        with st.expander(f"{r.week_start:%Y-%m-%d} 주 (~{r.period_end_kst:%m-%d %H:%M} KST)", expanded=(i == 0)):
+            if r.notion_url:
+                st.link_button("Notion에서 열기", r.notion_url)
+            st.markdown(r.content_md)

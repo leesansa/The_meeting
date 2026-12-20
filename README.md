@@ -6,10 +6,12 @@ Slack · Notion · Discord 대화를 모아 **매주 회의 자료를 자동으�
 - 1단계 구현 계획: [docs/superpowers/plans/2026-12-20-stage1-slack-lookup.md](docs/superpowers/plans/2026-12-20-stage1-slack-lookup.md)
 - 설치·운영 안내: [docs/setup.md](docs/setup.md)
 
-## 현재 상태 (1단계)
+## 현재 상태 (1·2단계)
 
 - Slack 공개 채널 증분 수집 → MySQL (utf8mb4, ngram 한국어 검색)
 - Slack 로그인 + 권한(조회자/관리자) + 조회 기록
 - Streamlit 조회 화면(사람·기간·플랫폼·채널·키워드, CSV) / 관리 화면(채널 켜기, 권한, 미확인 사용자, 조회 기록)
+- 주간 회의 자료: 사내 LLM(vLLM)으로 스레드별 요약 → 근거 검증 → 주제 묶기 → Notion 게시, 조회 화면 "주간 자료" 메뉴
+- 2단계 계획: [docs/superpowers/plans/2026-12-20-stage2-weekly-digest.md](docs/superpowers/plans/2026-12-20-stage2-weekly-digest.md)
 
-다음 단계: 주간 회의 자료(사내 LLM) → Discord → Notion → 운영 자동화.
+다음 단계: Discord 수집 → Notion 수집 → 운영 자동화(스케줄, 알림, 보관 기간).

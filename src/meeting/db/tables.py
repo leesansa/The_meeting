@@ -88,3 +88,14 @@ digests = Table(
     Column("created_at", DT, nullable=False),
     Column("updated_at", DT, nullable=False),
 )
+
+job_runs = Table(
+    "job_runs", metadata,
+    Column("id", BigInteger, primary_key=True, autoincrement=True),
+    Column("job", String(32), nullable=False),
+    Column("started_at", DT, nullable=False),
+    Column("finished_at", DT),
+    Column("status", Enum("running", "ok", "warning", "deferred", "failed", name="job_status"), nullable=False),
+    Column("summary", String(2000), nullable=False, server_default=""),
+    Index("ix_job_started", "job", "started_at"),
+)

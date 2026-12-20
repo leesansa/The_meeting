@@ -38,12 +38,14 @@ class _NS:
 class FakeNotion:
     """notion_client.Client의 pages/blocks 일부를 메모리로 흉내 낸다."""
 
-    def __init__(self, fail_first_create_with: str | None = None, always_fail: str | None = None):
+    def __init__(self, fail_first_create_with: str | None = None, always_fail: str | None = None,
+                 fail_next_append_with: str | None = None):
         self.store: dict[str, dict] = {}
         self._children: dict[str, list[dict]] = {}
         self._batches: dict[str, list[int]] = {}
         self._fail_first = fail_first_create_with
         self._always_fail = always_fail
+        self._fail_append = fail_next_append_with
         self._n = 0
         self.pages_api = _NS()
         self.pages_api.create = self._create
@@ -107,6 +109,9 @@ class FakeNotion:
 
     def _append(self, block_id, children):
         self._check()
+        if self._fail_append:
+            code, self._fail_append = self._fail_append, None
+            raise notion_error(code, 400)
         if len(children) > 100:
             raise notion_error("validation_error")
         self._add(block_id, list(children))

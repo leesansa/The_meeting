@@ -46,3 +46,12 @@ def test_rate_limited_is_retried():
     slept = []
     pid = pub(fake, slept).publish("t", date(2026, 12, 14), blocks(1), None)
     assert pid in fake.pages and 1 in slept
+
+
+def test_page_id_is_reported_before_remaining_batches_are_appended():
+    import pytest
+    fake = FakeNotion(fail_next_append_with="validation_error")
+    seen = []
+    with pytest.raises(Exception):
+        pub(fake).publish("t", date(2026, 12, 14), blocks(150), None, on_created=seen.append)
+    assert seen and seen[0] in fake.pages

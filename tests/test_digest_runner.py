@@ -12,6 +12,10 @@ from tests.digest_helpers import NOW, seed_week
 from tests.fakes import FakeLLM, FakeNotion
 
 
+TOPICS = json.dumps({"topics": [{"title": "배포", "summary": "배포 일정", "threads": ["T1", "T2"]}]},
+                    ensure_ascii=False)
+
+
 def good(text, ref):
     return json.dumps({"summary": {"text": text, "refs": [ref]}, "decisions": [],
                        "open_issues": [], "todos": []}, ensure_ascii=False)
@@ -97,3 +101,37 @@ def test_notion_failure_keeps_db_digest(sessions, scripted_llm_factory):
     with pytest.raises(Exception):
         run_digest(sessions, scripted_llm_factory(), publisher, now=NOW, week_start=None, max_chars=6000)
     assert count_digests(sessions) == 1
+
+
+def test_failed_append_saves_page_id_so_rerun_reuses_page(sessions, seeded_week):
+    refs = refs_of_week(sessions)
+    many = json.dumps({"summary": {"text": "요약", "refs": [refs[2]]},
+                       "decisions": [{"text": f"결정 {i}", "refs": [refs[2]]} for i in range(120)],
+                       "open_issues": [], "todos": []}, ensure_ascii=False)
+    fake = FakeNotion(fail_next_append_with="validation_error")
+    publisher = NotionPublisher(fake, "db1", sleep=lambda s: None)
+    with pytest.raises(Exception):
+        run_digest(sessions, FakeLLM([many, good("시안", refs[3]), TOPICS]), publisher,
+                   now=NOW, week_start=None, max_chars=6000)
+    run_digest(sessions, FakeLLM([many, good("시안", refs[3]), TOPICS]), publisher,
+               now=NOW, week_start=None, max_chars=6000)
+    assert len(fake.pages) == 1
+
+
+def test_db_transaction_is_closed_while_llm_runs(sessions, seeded_week):
+    refs = refs_of_week(sessions)
+    seen = []
+
+    class Watching(FakeLLM):
+        def complete(self, system, user):
+            seen.append(sessions.kw["bind"].pool.checkedout())
+            return super().complete(system, user)
+
+    run_digest(sessions, Watching([good("a", refs[2]), good("b", refs[3]), TOPICS]), None,
+               now=NOW, week_start=None, max_chars=6000)
+    assert seen and not any(seen)
+
+
+def test_future_week_is_rejected():
+    with pytest.raises(ValueError):
+        week_bounds(NOW, date(2026, 12, 21))

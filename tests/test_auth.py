@@ -76,3 +76,31 @@ def test_stale_role_change_is_not_applied(session, kim_viewer, boss_admin):
     assert resolve_role(session, "kim@x.com", frozenset())[1] is Role.NONE
     assert apply_role_change(session, boss_admin, kim_viewer[0], Role.NONE, Role.VIEWER) is True
     assert resolve_role(session, "kim@x.com", frozenset())[1] is Role.VIEWER
+
+
+# --- 미뤄둔 문제 정리: 권한 목록 검색 ---
+def _people(session):
+    from meeting.auth import role_list  # noqa: F401
+    rows = [("a@x.com", "가나다", "viewer"), ("boss@x.com", "대표", "admin"),
+            ("kim@x.com", "김Kim", "none"), ("kim2@x.com", "다른", "none"), ("lee@x.com", "이지은", "none")]
+    for email, name, role in rows:
+        session.execute(insert(people).values(email=email, name=name, role=role))
+
+
+def test_role_list_empty_query_shows_only_privileged(session):
+    from meeting.auth import role_list
+    _people(session)
+    assert [r.email for r in role_list(session, "")] == ["a@x.com", "boss@x.com"]
+
+
+def test_role_list_search_matches_name_and_email_case_insensitive(session):
+    from meeting.auth import role_list
+    _people(session)
+    assert sorted(r.email for r in role_list(session, "KIM")) == ["kim2@x.com", "kim@x.com"]
+    assert [r.email for r in role_list(session, " 지은 ")] == ["lee@x.com"]
+
+
+def test_role_list_limit(session):
+    from meeting.auth import role_list
+    _people(session)
+    assert len(role_list(session, "x.com", limit=2)) == 2

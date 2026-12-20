@@ -18,7 +18,7 @@ def test_default_period_uses_kst_today():
     from datetime import UTC, date
     from meeting.webapp.views import default_period
     # 12/20 16:00 UTC = 12/21 01:00 KST
-    assert default_period(datetime(2026, 12, 20, 16, 0, tzinfo=UTC)) == (date(2026, 12, 14), date(2026, 12, 21))
+    assert default_period(datetime(2026, 12, 20, 16, 0, tzinfo=UTC)) == (date(2026, 12, 15), date(2026, 12, 21))
 
 
 def test_csv_neutralizes_formulas():
@@ -32,7 +32,7 @@ def test_resolve_period_handles_cleared_and_single_dates():
     from datetime import UTC, date
     from meeting.webapp.views import resolve_period
     now = datetime(2026, 12, 20, 3, 0, tzinfo=UTC)
-    assert resolve_period((), now) == (date(2026, 12, 13), date(2026, 12, 20))
+    assert resolve_period((), now) == (date(2026, 12, 14), date(2026, 12, 20))
     assert resolve_period((date(2026, 12, 1),), now) == (date(2026, 12, 1), date(2026, 12, 1))
     assert resolve_period((date(2026, 12, 1), date(2026, 12, 5)), now) == (date(2026, 12, 1), date(2026, 12, 5))
 

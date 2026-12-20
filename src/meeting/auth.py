@@ -4,7 +4,7 @@ from enum import StrEnum
 from collections.abc import Mapping
 from typing import Literal
 
-from sqlalchemy import insert, select, update
+from sqlalchemy import func, insert, or_, select, update
 from sqlalchemy.dialects.mysql import insert as mysql_insert
 from sqlalchemy.orm import Session
 
@@ -85,3 +85,15 @@ def apply_role_change(session: Session, actor: tuple[int | None, Role], target_p
         return False
     set_role(session, actor, target_person_id, role)
     return True
+
+
+def role_list(session: Session, query: str, limit: int = 50):
+    """관리 화면 권한 목록. 검색어가 없으면 조회자·관리자만, 있으면 이름·이메일 부분 일치(대소문자 무시)."""
+    q = query.strip().lower()
+    stmt = select(people.c.id, people.c.name, people.c.email, people.c.role)
+    if q:
+        stmt = stmt.where(or_(func.lower(people.c.name).contains(q, autoescape=True),
+                              func.lower(people.c.email).contains(q, autoescape=True)))
+    else:
+        stmt = stmt.where(people.c.role.in_(("viewer", "admin")))
+    return session.execute(stmt.order_by(people.c.name, people.c.id).limit(limit)).all()

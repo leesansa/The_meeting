@@ -87,3 +87,47 @@ def test_unknown_4xx_is_not_retried():
     with pytest.raises(UnknownHTTPResponseError):
         NotionCaller(sleep=lambda s: None, min_interval_s=0).call(
             scripted(UnknownHTTPResponseError(418), "never"))
+
+
+# --- 최종 검토 수정 ---
+def test_non_idempotent_calls_retry_only_rate_limits():
+    """페이지 만들기·블록 붙이기는 시간 초과나 5xx 뒤에 이미 반영됐을 수 있어 다시 보내지 않는다."""
+    from notion_client.errors import RequestTimeoutError
+    c = NotionCaller(sleep=lambda s: None, min_interval_s=0)
+    with pytest.raises(RequestTimeoutError):
+        c.call(scripted(RequestTimeoutError(), "dup"), idempotent=False)
+    with pytest.raises(Exception):
+        c.call(scripted(notion_error("internal_server_error", 500), "dup"), idempotent=False)
+    assert c.call(scripted(_rate_limited("1"), "ok"), idempotent=False) == "ok"
+
+
+def test_negative_or_nan_retry_after_uses_default_wait():
+    slept = []
+    c = NotionCaller(sleep=slept.append, min_interval_s=0)
+    assert c.call(scripted(_rate_limited("-5"), _rate_limited("nan"), "ok")) == "ok"
+    assert slept == [1, 2]
+
+
+def test_publisher_does_not_resend_page_create_after_timeout():
+    from datetime import date
+
+    from notion_client.errors import RequestTimeoutError
+
+    from meeting.digest.notion import NotionPublisher
+
+    class Pages:
+        def __init__(self):
+            self.creates = 0
+
+        def create(self, **kw):
+            self.creates += 1
+            raise RequestTimeoutError()
+
+    class Client:
+        pages = Pages()
+
+    client = Client()
+    pub = NotionPublisher(client, "db", sleep=lambda s: None, min_interval_s=0)
+    with pytest.raises(RequestTimeoutError):
+        pub.publish("제목", date(2026, 12, 14), [], None)
+    assert client.pages.creates == 1

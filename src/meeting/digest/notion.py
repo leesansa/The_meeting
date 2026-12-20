@@ -21,8 +21,8 @@ class NotionPublisher:
         from meeting.notion_api import make_client
         return cls(make_client(s.notion_token), s.notion_digest_database_id)
 
-    def _call(self, fn, **kwargs):
-        return self._caller.call(fn, **kwargs)
+    def _call(self, fn, *, idempotent: bool = True, **kwargs):
+        return self._caller.call(fn, idempotent=idempotent, **kwargs)
 
     @staticmethod
     def _properties(title: str, week_start: date) -> dict:
@@ -58,7 +58,8 @@ class NotionPublisher:
 
     def _append(self, page_id: str, blocks: list[dict]) -> None:
         for i in range(0, len(blocks), BATCH):
-            self._call(self._client.blocks.children.append, block_id=page_id, children=blocks[i:i + BATCH])
+            self._call(self._client.blocks.children.append, idempotent=False,
+                       block_id=page_id, children=blocks[i:i + BATCH])
 
     def publish(self, title: str, week_start: date, blocks: list[dict], page_id: str | None,
                 on_created=None) -> str:
@@ -70,7 +71,7 @@ class NotionPublisher:
             self._clear(page_id)
             self._append(page_id, blocks)
             return page_id
-        created = self._call(self._client.pages.create, parent={"database_id": self._db},
+        created = self._call(self._client.pages.create, idempotent=False, parent={"database_id": self._db},
                              properties=props, children=blocks[:BATCH])
         new_id = created["id"]
         if on_created is not None:

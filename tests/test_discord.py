@@ -4,7 +4,7 @@ import pytest
 
 from meeting.collectors.discord import DiscordAPI, DiscordCollector, snowflake_from_dt
 from meeting.config import Settings
-from tests.discord_fake import FakeDiscord
+from tests.discord_fake import VIEW_CHANNEL, FakeDiscord
 
 
 def collector(fake):
@@ -255,3 +255,76 @@ def test_announcement_channel_threads_are_collected():
     fake.add_message("901", mid(OLDEST, 1), LEE, "공지 답글", at=OLDEST + timedelta(hours=1))
     r = collector(fake).collect("20", OLDEST, [])
     assert [m.body for m in r.messages] == ["공지 답글"] and "901" in r.scanned_threads
+
+
+# --- 미뤄둔 문제 정리: 보관 스레드 경계(F), 역할 기준 공개 판정(G) ---
+def test_archived_threads_with_same_timestamp_across_pages_are_all_scanned(monkeypatch):
+    import meeting.collectors.discord as d
+    monkeypatch.setattr(d, "PAGE", 2)
+    fake = FakeDiscord()
+    cid = channel(fake)
+    t = OLDEST + timedelta(days=2)
+    fake.add_thread("901", cid, archived=True, archive_at=t + timedelta(hours=1))
+    fake.add_thread("902", cid, archived=True, archive_at=t)  # 902와 903은 같은 시각에 보관됨
+    fake.add_thread("903", cid, archived=True, archive_at=t)
+    fake.add_thread("904", cid, archived=True, archive_at=t - timedelta(hours=1))
+    ids = [x["id"] for x in collector(fake)._archived_threads(cid, OLDEST)]
+    assert sorted(ids) == ["901", "902", "903", "904"] and len(ids) == len(set(ids))
+
+
+def test_archived_paging_stops_when_no_new_threads(monkeypatch):
+    import meeting.collectors.discord as d
+    monkeypatch.setattr(d, "PAGE", 2)
+    fake = FakeDiscord()
+    cid = channel(fake)
+    for n in range(3):
+        fake.add_thread(f"95{n}", cid, archived=True, archive_at=OLDEST + timedelta(days=1, hours=n))
+    fake.repeat_archived_page = True
+    ids = [x["id"] for x in collector(fake)._archived_threads(cid, OLDEST)]
+    assert len(ids) == 2 and fake.requested(r"/threads/archived/public") <= 3
+
+
+def role_gated(fake, cid="10"):
+    """서버 전체에서 @everyone의 채널 보기를 끄고 '전 직원' 역할로 여는 서버."""
+    fake.roles["G1"] = 0
+    fake.add_role("R-STAFF", VIEW_CHANNEL)
+    fake.add_channel(cid, "general")
+    return cid
+
+
+def test_channel_hidden_from_everyone_by_server_role_is_not_public():
+    fake = FakeDiscord()
+    role_gated(fake)
+    assert collector(fake).list_channels() == []
+
+
+def test_member_role_makes_role_gated_channel_public():
+    fake = FakeDiscord()
+    cid = role_gated(fake)
+    fake.add_channel("11", "leaders")
+    fake.set_overwrite("11", "R-STAFF", deny=VIEW_CHANNEL)
+    c = DiscordCollector(DiscordAPI(fake.client(), sleep=lambda s: None), "G1", member_roles=("R-STAFF",))
+    assert [ch.external_id for ch in c.list_channels()] == [cid]
+    assert fake.requested(r"/guilds/G1/roles") == 1
+
+
+def test_everyone_overwrite_allow_makes_channel_public():
+    fake = FakeDiscord()
+    cid = role_gated(fake)
+    fake.set_overwrite(cid, "G1", allow=VIEW_CHANNEL)
+    assert [ch.external_id for ch in collector(fake).list_channels()] == [cid]
+
+
+def test_member_role_does_not_override_everyone_channel_deny():
+    """실제 Discord 계산: 역할 기본 권한을 합친 뒤 채널의 @everyone deny가 적용된다."""
+    fake = FakeDiscord()
+    cid = role_gated(fake)
+    fake.make_private(cid)
+    c = DiscordCollector(DiscordAPI(fake.client(), sleep=lambda s: None), "G1", member_roles=("R-STAFF",))
+    assert c.list_channels() == []
+
+
+def test_member_role_ids_setting():
+    from meeting.config import Settings
+    s = Settings(database_url="x", discord_member_role_ids=" 1, 2 ,", _env_file=None)
+    assert s.discord_member_role_id_list == ("1", "2")

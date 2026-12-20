@@ -31,3 +31,17 @@ def test_digest_exit_code_is_1_when_llm_down(monkeypatch, capsys):
     monkeypatch.setattr(cli, "_run_digest", down)
     assert cli.main(["digest"]) == 1
     assert "주간 자료 생성을 미룹니다" in capsys.readouterr().out
+
+
+def test_collect_discord_uses_discord_collector(monkeypatch):
+    seen = []
+    _patch(monkeypatch, [ChannelReport(1, saved=1)])
+    monkeypatch.setattr(cli, "_collector", lambda platform, settings: seen.append(platform) or object())
+    assert cli.main(["collect", "discord"]) == 0 and seen == ["discord"]
+
+
+def test_collector_factory_builds_discord_collector():
+    from meeting.collectors.discord import DiscordCollector
+    from meeting.config import Settings
+    s = Settings(database_url="x", discord_bot_token="t", discord_guild_id="G1", _env_file=None)
+    assert isinstance(cli._collector("discord", s), DiscordCollector)

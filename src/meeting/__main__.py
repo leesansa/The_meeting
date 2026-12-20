@@ -26,6 +26,9 @@ def _collector(platform: str, settings):
     if platform == "slack":
         from meeting.collectors.slack import SlackCollector
         return SlackCollector.from_settings(settings)
+    if platform == "discord":
+        from meeting.collectors.discord import DiscordCollector
+        return DiscordCollector.from_settings(settings)
     raise SystemExit(f"지원하지 않는 플랫폼: {platform}")
 
 
@@ -75,7 +78,7 @@ def main(argv: list[str] | None = None) -> int:
     for name, help_text in (("sync-channels", "플랫폼의 공개 채널 목록을 가져온다 (새 채널은 꺼진 상태)"),
                             ("collect", "켜진 채널의 메시지를 수집한다")):
         p = sub.add_parser(name, help=help_text)
-        p.add_argument("platform", choices=["slack"])
+        p.add_argument("platform", choices=["slack", "discord"])
     p = sub.add_parser("digest", help="주간 회의 자료를 만들고 Notion에 게시한다")
     p.add_argument("--week", type=date.fromisoformat, help="주 시작 월요일 (예: 2026-12-07). 없으면 이번 주")
     p.add_argument("--no-publish", action="store_true", help="Notion에 게시하지 않고 DB에만 저장")

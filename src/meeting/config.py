@@ -21,6 +21,7 @@ class Settings(BaseSettings):
     # 3단계: Discord (봇 토큰, 서버 ID)
     discord_bot_token: str = ""
     discord_guild_id: str = ""
+    discord_member_role_ids: str = ""  # 역할로 채널을 여는 서버의 '전 직원' 역할 ID (쉼표로 구분)
 
     # 2단계: 사내 LLM (외부 LLM 주소는 거부됨)
     llm_base_url: str = "http://localhost:8000/v1"
@@ -55,6 +56,10 @@ class Settings(BaseSettings):
         except ValueError as e:
             raise ValueError(f"cron 형식(분 시 일 월 요일)이 아닙니다: {v!r} ({e})") from e
         return v
+
+    @property
+    def discord_member_role_id_list(self) -> tuple[str, ...]:
+        return tuple(r.strip() for r in self.discord_member_role_ids.split(",") if r.strip())
 
     @property
     def llm_allowed_domain_list(self) -> tuple[str, ...]:

@@ -25,6 +25,9 @@ class FakeDiscord:
         self._rate_limited = 0
         self.message_content_intent = True
         self._retry_after = 0.5
+        # 서버 역할의 기본 권한. @everyone 역할 ID는 서버 ID와 같다.
+        self.roles: dict[str, int] = {guild_id: VIEW_CHANNEL}
+        self.repeat_archived_page = False  # 비정상 응답: 보관 스레드 목록이 같은 페이지를 계속 돌려줌
 
     # --- 데이터 준비 ---
     def add_channel(self, cid: str, name: str, type: int = 0, private: bool = False) -> None:
@@ -54,6 +57,14 @@ class FakeDiscord:
 
     def delete_message(self, channel_id: str, mid: str) -> None:
         self.msgs[channel_id] = [m for m in self.msgs[channel_id] if m["id"] != mid]
+
+    def add_role(self, rid: str, permissions: int) -> None:
+        self.roles[rid] = permissions
+
+    def set_overwrite(self, cid: str, rid: str, *, allow: int = 0, deny: int = 0) -> None:
+        ows = [o for o in self.channels[cid]["permission_overwrites"] if o["id"] != rid]
+        ows.append({"id": rid, "type": 0, "allow": str(allow), "deny": str(deny)})
+        self.channels[cid]["permission_overwrites"] = ows
 
     def make_private(self, cid: str) -> None:
         self.channels[cid]["permission_overwrites"][0]["deny"] = str(VIEW_CHANNEL)
@@ -99,6 +110,8 @@ class FakeDiscord:
         q = request.url.params
         if m := re.fullmatch(r"/guilds/(\w+)/channels", path):
             return self._json(list(self.channels.values()))
+        if m := re.fullmatch(r"/guilds/(\w+)/roles", path):
+            return self._json([{"id": rid, "name": rid, "permissions": str(p)} for rid, p in self.roles.items()])
         if m := re.fullmatch(r"/guilds/(\w+)/threads/active", path):
             return self._json({"threads": [t for t in self.threads.values()
                                            if not t["thread_metadata"]["archived"]]})
@@ -109,8 +122,9 @@ class FakeDiscord:
             items = sorted((t for t in self.threads.values() if t["parent_id"] == cid and t["type"] in (10, 11)
                             and t["thread_metadata"]["archived"]),
                            key=lambda t: t["thread_metadata"]["archive_timestamp"], reverse=True)
-            if before:
-                items = [t for t in items if t["thread_metadata"]["archive_timestamp"] < before]
+            if before and not self.repeat_archived_page:  # 실제 API처럼 "그 시각보다 이전"만
+                b = datetime.fromisoformat(before)
+                items = [t for t in items if datetime.fromisoformat(t["thread_metadata"]["archive_timestamp"]) < b]
             return self._json({"threads": items[:limit], "has_more": len(items) > limit})
         if path == "/applications/@me":
             return self._json({"id": "APP", "flags": (1 << 19) if self.message_content_intent else 0})

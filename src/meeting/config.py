@@ -18,6 +18,16 @@ class Settings(BaseSettings):
     initial_backfill_days: int = 30
     thread_followup_days: int = 30
 
+    # 2단계: 사내 LLM (외부 LLM 주소는 거부됨)
+    llm_base_url: str = "http://localhost:8000/v1"
+    llm_model: str = ""
+    llm_api_key: str = "EMPTY"
+    llm_timeout_s: float = 300
+    digest_max_chars: int = 6000
+    # 2단계: Notion 게시
+    notion_token: str = ""
+    notion_digest_database_id: str = ""
+
 
 @lru_cache
 def get_settings() -> Settings:

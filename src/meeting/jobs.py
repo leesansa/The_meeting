@@ -91,16 +91,18 @@ def daily_job(sessions: sessionmaker, settings, *, now: datetime,
               collector_for: Callable[[str], Collector], notifier: Notifier) -> JobOutcome:
     finish = _record(sessions, DAILY, now)
     platforms = configured_platforms(settings)
-    parts, problems, crashed = [], [], 0
+    parts, problems, failed = [], [], 0
     for platform in platforms:
         try:
             reports = collect_platform(sessions, collector_for(platform), settings, now)
         except Exception as e:
-            crashed += 1
+            failed += 1
             problems.append(f"{platform} 수집 실패: {e}")
             parts.append(f"{platform} 실패")
             continue
         errors = [r for r in reports if r.error]
+        if reports and len(errors) == len(reports):  # 토큰 폐기 등으로 모든 채널이 실패
+            failed += 1
         names = _channel_names(sessions, [r.channel_id for r in errors])
         problems += [f"{platform} '{names.get(r.channel_id, r.channel_id)}' 오류: {r.error}" for r in errors]
         saved = sum(r.saved for r in reports)
@@ -114,9 +116,8 @@ def daily_job(sessions: sessionmaker, settings, *, now: datetime,
     except Exception as e:
         problems.append(f"보관 기간 정리 실패: {e}")
         parts.append("보관 기간 정리 실패")
-        crashed = max(crashed, 1)
 
-    if platforms and crashed >= len(platforms):
+    if platforms and failed >= len(platforms):
         status = "failed"
     elif problems:
         status = "warning"
@@ -130,11 +131,13 @@ def daily_job(sessions: sessionmaker, settings, *, now: datetime,
 
 
 def digest_job(sessions: sessionmaker, settings, *, now: datetime, week_start: date | None,
-               llm, publisher, notifier: Notifier, attempt: int = 1) -> JobOutcome:
+               llm, publisher, notifier: Notifier, attempt: int = 1,
+               as_of: datetime | None = None) -> JobOutcome:
+    """as_of: 자료 기간의 끝. 재시도해도 첫 시도 시각까지의 대화로 만든다(실행 기록 시각은 now)."""
     finish = _record(sessions, DIGEST, now)
     label = f"{week_start} 주" if week_start else "이번 주"
     try:
-        r = run_digest(sessions, llm, publisher, now=now, week_start=week_start,
+        r = run_digest(sessions, llm, publisher, now=as_of or now, week_start=week_start,
                        max_chars=settings.digest_max_chars)
     except LLMUnavailable as e:
         limit = settings.digest_max_retries

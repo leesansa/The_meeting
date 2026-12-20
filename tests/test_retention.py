@@ -51,3 +51,9 @@ def test_purge_loops_over_batches(sessions, session):
 def test_purge_nothing_returns_zero(sessions, session):
     _seed(session, [1])
     assert purge_expired_messages(sessions, now=NOW, days=365) == 0
+
+
+def test_messages_created_at_index_exists(session):
+    from sqlalchemy import text
+    rows = session.execute(text("SHOW INDEX FROM messages WHERE Key_name = 'ix_messages_created_at'")).all()
+    assert [r.Column_name for r in rows] == ["created_at"]

@@ -51,3 +51,76 @@ python -m venv .venv && .venv/bin/pip install -e .
 .venv/bin/pip install -e '.[dev]'
 .venv/bin/pytest     # MySQL 필요: MEETING_TEST_DATABASE_URL (기본 root:root@127.0.0.1:3306/meeting_test)
 ```
+
+---
+
+# 2단계: 주간 회의 자료 (사내 LLM + Notion)
+
+## 7. 사내 LLM 서버 (vLLM)
+
+대화 내용은 사내 서버 밖으로 나가지 않습니다. LLM 주소는 `localhost`, 사설 IP(10.x, 172.16~31.x, 192.168.x), 또는 `MEETING_LLM_ALLOWED_DOMAINS`에 등록한 사내 도메인만 허용됩니다. 그 밖의 주소(OpenAI, Anthropic 등 외부 서비스 포함)를 넣으면 실행이 거부됩니다.
+
+1. GPU가 있는 사내 서버에 vLLM을 띄웁니다.
+
+   ```bash
+   vllm serve <모델 이름> --host 0.0.0.0 --port 8000 --api-key <사내용 임의 키>
+   ```
+
+   - 모델 라이선스가 **상업적 사용을 허용하는지** 꼭 확인하세요. 한국어 특화 모델 중에는 연구용으로만 허용되는 것이 있습니다.
+   - 대략적인 GPU 기준: 7~9B급은 24GB 1장, 30B급은 48GB 이상(4bit 양자화 시 24GB).
+
+2. `.env`에 다음 값을 넣습니다.
+
+   ```
+   MEETING_LLM_BASE_URL=http://<GPU 서버>:8000/v1
+   MEETING_LLM_MODEL=<모델 이름>
+   MEETING_LLM_API_KEY=<사내용 임의 키>
+   # GPU 서버를 IP가 아닌 사내 도메인으로 부를 때만 (쉼표로 여러 개)
+   MEETING_LLM_ALLOWED_DOMAINS=<사내 도메인, 예: corp.internal>
+   ```
+
+3. `MEETING_DIGEST_MAX_CHARS`(기본 6000)는 한 번에 모델에 보내는 대화 글자 수입니다. 한국어는 대략 한 글자가 토큰 1개 이상이므로, 모델의 입력 한도(context length)가 8k 토큰 이하라면 3000 정도로 낮추세요. 한도를 넘긴 스레드는 "요약하지 못한 스레드"로 표시됩니다.
+
+## 8. 모델 고르기
+
+후보 모델 2~3개를 같은 vLLM 서버(또는 각각의 서버)에 올린 뒤 비교합니다.
+
+```bash
+.venv/bin/python -m meeting llm-eval --models 후보1,후보2 --threads 10 --out /안전한/경로/report.md
+```
+
+- 보고서에는 모델별로 다음 항목이 나옵니다.
+  - 성공 스레드 수
+  - JSON 형식 실패 수
+  - 근거가 맞지 않아 버린 항목 수
+  - 평균 소요 시간
+  - 스레드별 요약을 나란히 놓은 비교
+- **보고서에는 사내 대화가 담기므로 커밋하거나 외부에 공유하지 마세요.**
+
+## 9. Notion 준비
+
+1. 팀장과 회의 담당자만 들어 있는 팀스페이스(또는 공유가 제한된 페이지)에 **"주간 회의 자료"** 데이터베이스를 만듭니다. 속성은 다음과 같습니다.
+   - `이름`: 제목
+   - `주 시작`: 날짜
+2. https://www.notion.so/my-integrations 에서 연동(integration)을 만들고, **그 데이터베이스에만** 연결합니다 (데이터베이스 ⋯ → 연결 추가).
+3. `.env`에 다음 값을 넣습니다.
+
+   ```
+   MEETING_NOTION_TOKEN=<연동 토큰>
+   MEETING_NOTION_DIGEST_DATABASE_ID=<데이터베이스 ID>
+   ```
+
+## 10. 주간 자료 만들기
+
+```bash
+.venv/bin/python -m meeting migrate                    # digests 테이블 추가
+.venv/bin/python -m meeting digest                     # 이번 주 월요일 ~ 지금
+.venv/bin/python -m meeting digest --week 2026-12-07   # 지정한 주(월요일) 전체
+.venv/bin/python -m meeting digest --no-publish        # Notion 없이 DB와 조회 화면에만
+```
+
+- 같은 주에 다시 실행하면 새 페이지를 만들지 않고 기존 Notion 페이지를 갱신합니다. Notion에서 페이지를 지웠다면 새로 만듭니다.
+- 사내 LLM 서버에 연결할 수 없으면 아무것도 쓰지 않고 종료 코드 1로 끝납니다. 외부 API로 대신 보내지 않습니다.
+- 요약하지 못한 스레드가 있으면 자료 끝에 건수가 표시됩니다. 원문은 조회 화면에서 확인할 수 있습니다.
+- 만든 자료는 조회 화면의 **주간 자료** 메뉴(조회자 이상)에서도 볼 수 있습니다.
+- 매주 자동 실행(금요일 16:00)과 실패 알림은 5단계에서 붙입니다. 그 전에는 cron으로 `digest`를 실행하세요.

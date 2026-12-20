@@ -11,6 +11,7 @@ from sqlalchemy.orm import Session
 from meeting.auth import Role, apply_role_change, log_access
 from meeting.channels import apply_channel_toggle, sync_channels
 from meeting.identity import apply_identity_link, link_candidates
+from meeting.job_runs import DAILY, DIGEST, job_health_warnings, recent_runs
 from meeting.db.tables import access_log, channels, collection_state, digests, people
 from meeting.messages import KST, MessageRow, search_messages
 
@@ -108,6 +109,7 @@ def search_view(session: Session, viewer: tuple[int, Role]) -> None:
                        mime="text/csv", on_click=_log_export)
 
 
+JOB_LABELS = {DAILY: "매일 수집", DIGEST: "주간 자료"}
 PLATFORM_LABELS = {"slack": "Slack", "discord": "Discord", "notion": "Notion"}
 
 
@@ -201,6 +203,20 @@ def admin_view(session: Session, admin: tuple[int, Role], collector_factories: d
     ).all()
     st.dataframe([{"시각(UTC)": l.created_at, "사람": l.name, "작업": l.action, "조건": l.params}
                   for l in logs], hide_index=True)
+
+    st.subheader("자동 실행 기록 (최근 20건)")
+    for w in job_health_warnings(session, datetime.now(UTC)):
+        st.warning(w)
+
+    def _kst(dt):
+        return dt.replace(tzinfo=UTC).astimezone(KST).strftime("%Y-%m-%d %H:%M") if dt else ""
+    runs = recent_runs(session, 20)
+    if not runs:
+        st.info("아직 자동 실행 기록이 없습니다. 스케줄러를 띄우면 매일 작업과 주간 작업이 여기에 남습니다.")
+    else:
+        st.dataframe([{"작업": JOB_LABELS.get(r.job, r.job), "시작(KST)": _kst(r.started_at),
+                       "종료(KST)": _kst(r.finished_at), "상태": r.status, "요약": r.summary}
+                      for r in runs], hide_index=True)
 
 
 @dataclass(frozen=True)

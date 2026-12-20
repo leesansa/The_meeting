@@ -56,3 +56,31 @@ def test_recent_runs_newest_first(session):
     new = _run(session, jr.DIGEST, NOW, "ok")
     assert [r.id for r in jr.recent_runs(session)] == [new, old]
     assert len(jr.recent_runs(session, limit=1)) == 1
+
+
+# --- Task 5: 자동 실행 상태 경고 ---
+def test_health_warns_when_no_runs(session):
+    w = jr.job_health_warnings(session, NOW)
+    assert len(w) == 2 and "매일 수집" in w[0] and "주간 자료" in w[1]
+
+
+def test_health_ok_with_recent_runs(session):
+    _run(session, jr.DAILY, NOW - timedelta(days=1), "ok")
+    _run(session, jr.DIGEST, NOW - timedelta(days=3), "deferred")
+    assert jr.job_health_warnings(session, NOW) == []
+
+
+def test_health_warns_on_stale_daily(session):
+    _run(session, jr.DAILY, NOW - timedelta(hours=27), "ok")
+    _run(session, jr.DAILY, NOW - timedelta(hours=3), "failed")
+    _run(session, jr.DIGEST, NOW - timedelta(days=1), "ok")
+    w = jr.job_health_warnings(session, NOW)
+    assert len(w) == 1 and "26시간" in w[0]
+
+
+def test_health_warns_on_stuck_running(session):
+    _run(session, jr.DAILY, NOW - timedelta(hours=1), "ok")
+    _run(session, jr.DIGEST, NOW - timedelta(days=1), "ok")
+    jr.start_run(session, jr.DIGEST, NOW - timedelta(hours=7))
+    w = jr.job_health_warnings(session, NOW)
+    assert len(w) == 1 and "끝나지 않은 작업" in w[0] and "digest" in w[0]

@@ -18,8 +18,8 @@ class NotionPublisher:
 
     @classmethod
     def from_settings(cls, s) -> "NotionPublisher":
-        from notion_client import Client
-        return cls(Client(auth=s.notion_token), s.notion_digest_database_id)
+        from meeting.notion_api import make_client
+        return cls(make_client(s.notion_token), s.notion_digest_database_id)
 
     def _call(self, fn, **kwargs):
         return self._caller.call(fn, **kwargs)

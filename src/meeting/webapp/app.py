@@ -6,6 +6,7 @@ import streamlit as st
 
 from meeting.auth import Role, can_view, login_email, oidc_identity_ok, resolve_role
 from meeting.collectors.discord import DiscordCollector
+from meeting.collectors.notion import NotionCollector
 from meeting.collectors.slack import SlackCollector
 from meeting.config import get_settings
 from meeting.db.engine import make_engine, session_factory
@@ -42,6 +43,8 @@ def _collector_factories(settings) -> dict:
         factories["slack"] = lambda: SlackCollector.from_settings(settings)
     if settings.discord_bot_token and settings.discord_guild_id:
         factories["discord"] = lambda: DiscordCollector.from_settings(settings)
+    if settings.notion_reader_token:
+        factories["notion"] = lambda: NotionCollector.from_settings(settings)
     return factories
 
 

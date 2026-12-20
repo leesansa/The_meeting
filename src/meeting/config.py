@@ -1,14 +1,21 @@
 from functools import lru_cache
 from typing import Literal
 
-from pydantic import Field, field_validator
+from pydantic import Field, field_validator, model_validator
+from sqlalchemy.engine import URL
 from pydantic_settings import BaseSettings, SettingsConfigDict
 
 
 class Settings(BaseSettings):
     model_config = SettingsConfigDict(env_prefix="MEETING_", env_file=".env", extra="ignore")
 
-    database_url: str
+    # DB 접속: 주소 하나(database_url) 또는 항목별(db_*). 항목별이면 비밀번호에 기호가 있어도 된다.
+    database_url: str = ""
+    db_host: str = ""
+    db_port: int = 3306
+    db_user: str = ""
+    db_password: str = ""
+    db_name: str = "meeting"
     slack_bot_token: str = ""
     slack_workspace_domain: str = ""
     slack_team_id: str = ""  # 로그인 허용 워크스페이스 (T로 시작)
@@ -56,6 +63,18 @@ class Settings(BaseSettings):
         except ValueError as e:
             raise ValueError(f"cron 형식(분 시 일 월 요일)이 아닙니다: {v!r} ({e})") from e
         return v
+
+    @model_validator(mode="after")
+    def _build_database_url(self) -> "Settings":
+        if not self.database_url:
+            if not self.db_host:
+                raise ValueError("MEETING_DATABASE_URL 또는 MEETING_DB_HOST를 설정하세요")
+            self.database_url = URL.create(
+                "mysql+pymysql", username=self.db_user or None, password=self.db_password or None,
+                host=self.db_host, port=self.db_port, database=self.db_name,
+                query={"charset": "utf8mb4"},
+            ).render_as_string(hide_password=False)
+        return self
 
     @property
     def discord_member_role_id_list(self) -> tuple[str, ...]:

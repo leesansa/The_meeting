@@ -147,3 +147,79 @@ def test_a_few_empty_bodies_are_not_an_error():
     fake.add_message(cid, mid(OLDEST, 2), KIM, "", at=OLDEST)
     fake.add_message(cid, mid(OLDEST, 3), KIM, "정상", at=OLDEST)
     assert len(collector(fake).collect(cid, OLDEST, []).messages) == 3
+
+
+# --- Task 3: 스레드 ---
+def thread_setup(fake, cid="10"):
+    """부모 메시지 M에서 시작한 공개 스레드 M (답글 2건)."""
+    at = OLDEST + timedelta(hours=1)
+    m = mid(at)
+    fake.add_thread(m, cid)
+    fake.add_message(cid, m, KIM, "배포 언제?", at=at, thread={"id": m})
+    fake.add_message(m, mid(at, 1), KIM, "", at=at, type=21)
+    fake.add_message(m, mid(at, 2), LEE, "수요일", at=at + timedelta(minutes=1))
+    fake.add_message(m, mid(at, 3), KIM, "좋아요", at=at + timedelta(minutes=2))
+    return m
+
+
+def test_public_thread_replies_share_thread_key_with_starter_message():
+    fake = FakeDiscord()
+    cid = channel(fake)
+    t = thread_setup(fake, cid)
+    r = collector(fake).collect(cid, OLDEST, [])
+    parent = [m for m in r.messages if m.kind == "message"]
+    replies = [m for m in r.messages if m.kind == "reply"]
+    assert [p.thread_key for p in parent] == [t]
+    assert sorted(x.body for x in replies) == ["수요일", "좋아요"]
+    assert all(x.thread_key == t and x.channel_external_id == cid for x in replies)
+    assert replies[0].permalink.startswith(f"https://discord.com/channels/G1/{t}/")
+    assert t in r.scanned_threads
+
+
+def test_private_threads_are_never_requested():
+    fake = FakeDiscord()
+    cid = channel(fake)
+    fake.add_thread("555", cid, private=True)
+    fake.add_message("555", mid(OLDEST, 9), KIM, "비밀", at=OLDEST)
+    r = collector(fake).collect(cid, OLDEST, [])
+    assert fake.requested(r"/channels/555/messages") == 0 and r.messages == []
+
+
+def test_archived_threads_scanned_until_older_than_oldest():
+    fake = FakeDiscord()
+    cid = channel(fake)
+    fake.add_thread("601", cid, archived=True, archive_at=OLDEST + timedelta(days=1))
+    fake.add_thread("602", cid, archived=True, archive_at=OLDEST - timedelta(days=1))
+    fake.add_message("601", mid(OLDEST, 1), KIM, "새", at=OLDEST + timedelta(hours=1))
+    r = collector(fake).collect(cid, OLDEST, [])
+    assert fake.requested(r"/channels/601/messages") == 1
+    assert fake.requested(r"/channels/602/messages") == 0
+    assert [m.body for m in r.messages] == ["새"]
+
+
+def test_follow_threads_are_rescanned():
+    fake = FakeDiscord()
+    cid = channel(fake)
+    fake.add_thread("701", cid, archived=True, archive_at=OLDEST - timedelta(days=3))
+    fake.add_message("701", mid(OLDEST, 1), LEE, "늦은 답글", at=OLDEST + timedelta(hours=1))
+    r = collector(fake).collect(cid, OLDEST, ["701"])
+    assert [m.body for m in r.messages] == ["늦은 답글"] and "701" in r.scanned_threads
+
+
+def test_deleted_thread_counts_as_scanned_forbidden_thread_is_skipped():
+    fake = FakeDiscord()
+    cid = channel(fake)
+    fake.add_thread("801", cid)
+    fake.forbid("801")
+    r = collector(fake).collect(cid, OLDEST, ["800", "801"])
+    assert "800" in r.scanned_threads and "801" not in r.scanned_threads
+
+
+def test_active_thread_list_requested_once_per_collector():
+    fake = FakeDiscord()
+    channel(fake, "10")
+    channel(fake, "11")
+    c = collector(fake)
+    c.collect("10", OLDEST, [])
+    c.collect("11", OLDEST, [])
+    assert fake.requested(r"/guilds/G1/threads/active") == 1

@@ -27,6 +27,8 @@ identities = Table(
     Column("external_id", String(100), nullable=False),
     Column("display_name", String(100)),
     Column("person_id", BigInteger, ForeignKey("people.id"), nullable=True),
+    # 관리자가 직접 연결하거나 푼 계정: 이메일 기준 자동 연결이 덮어쓰지 않는다.
+    Column("linked_manually", Boolean, nullable=False, server_default="0"),
     UniqueConstraint("platform", "external_id", name="uq_identity"),
 )
 
@@ -58,6 +60,7 @@ messages = Table(
     UniqueConstraint("platform", "source_id", name="uq_source"),
     Index("ix_identity_time", "identity_id", "created_at"),
     Index("ix_channel_time", "channel_id", "created_at"),
+    Index("ix_messages_created_at", "created_at"),  # 보관 기간 정리 (0005)
 )
 
 collection_state = Table(

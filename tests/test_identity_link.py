@@ -114,3 +114,58 @@ def test_manually_linked_slack_account_stays_listed_for_unlinking(sessions, worl
     with sessions() as s:
         listed = {c.identity_id: c.person_id for c in link_candidates(s)}
     assert listed.get(slack) == world["kim"]
+
+
+# --- 미뤄둔 문제 정리: 원자적 연결, 직접 연결 보존 ---
+def test_link_unknown_identity_returns_false_without_log(sessions, world):
+    with sessions.begin() as s:
+        assert apply_identity_link(s, (world["admin"], Role.ADMIN), 999999,
+                                   expected_person_id=None, person_id=world["kim"]) is False
+    assert logs(sessions) == []
+
+
+def _slack_account(sessions, world):
+    from meeting.domain import UserProfile
+    from meeting.identity import ensure_identity
+    with sessions.begin() as s:
+        iid = ensure_identity(s, "slack", UserProfile("U-EXT", "외부 계정", None))
+    return iid
+
+
+def test_manual_link_survives_email_appearing(sessions, world):
+    from meeting.domain import UserProfile
+    from meeting.identity import ensure_identity
+    iid = _slack_account(sessions, world)
+    with sessions.begin() as s:
+        assert apply_identity_link(s, (world["admin"], Role.ADMIN), iid,
+                                   expected_person_id=None, person_id=world["kim"])
+    with sessions.begin() as s:  # 나중에 이 계정에 다른 사람의 이메일이 생김
+        ensure_identity(s, "slack", UserProfile("U-EXT", "새 이름", "view@acme.com"))
+    assert current(sessions, iid) == world["kim"]
+    with sessions() as s:
+        assert s.scalar(select(identities.c.display_name).where(identities.c.id == iid)) == "새 이름"
+
+
+def test_manual_unlink_is_not_relinked_by_email(sessions, world):
+    from meeting.domain import UserProfile
+    from meeting.identity import ensure_identity
+    with sessions.begin() as s:
+        iid = ensure_identity(s, "slack", UserProfile("U-K", "김", "kim@acme.com"))
+    assert current(sessions, iid) == world["kim"]
+    with sessions.begin() as s:
+        assert apply_identity_link(s, (world["admin"], Role.ADMIN), iid,
+                                   expected_person_id=world["kim"], person_id=None)
+    with sessions.begin() as s:
+        ensure_identity(s, "slack", UserProfile("U-K", "김", "kim@acme.com"))
+    assert current(sessions, iid) is None
+
+
+def test_link_candidates_include_manual_links_via_column(sessions, world):
+    from sqlalchemy import delete, update
+    iid = _slack_account(sessions, world)
+    with sessions.begin() as s:
+        s.execute(update(identities).where(identities.c.id == iid)
+                  .values(person_id=world["kim"], linked_manually=True))
+        s.execute(delete(access_log))
+    with sessions() as s:
+        assert iid in {c.identity_id for c in link_candidates(s)}

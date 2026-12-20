@@ -96,11 +96,11 @@ def _start_scheduler(sessions, settings) -> None:
     def run_daily():
         print(f"매일 작업: {_daily(sessions, settings)}", flush=True)
 
-    def run_digest(week_start, attempt):
+    def run_digest(week_start, attempt, as_of):
         llm, publisher = _digest_deps(settings)
         outcome = jobs.digest_job(sessions, settings, now=datetime.now(UTC), week_start=week_start, llm=llm,
                                   publisher=publisher, notifier=notifier_from_settings(settings),
-                                  attempt=attempt)
+                                  attempt=attempt, as_of=as_of)
         print(f"주간 작업: {outcome}", flush=True)
         return outcome
 

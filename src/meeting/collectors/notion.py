@@ -36,6 +36,18 @@ def _dt(s: str) -> datetime:
     return datetime.fromisoformat(s.replace("Z", "+00:00"))
 
 
+def _comment_body(c: dict) -> str:
+    text = _plain(c.get("rich_text"))
+    n = len(c.get("attachments") or [])
+    note = f"[첨부 {n}개]" if n else ""
+    return " ".join(x for x in (text, note) if x)
+
+
+def _edited_at(c: dict) -> datetime | None:
+    edited = c.get("last_edited_time")
+    return _dt(edited) if edited and edited != c["created_time"] else None
+
+
 def _trashed(obj: dict) -> bool:
     return bool(obj.get("in_trash") or obj.get("archived"))
 
@@ -59,8 +71,8 @@ class NotionCollector:
     def from_settings(cls, s) -> "NotionCollector":
         if not s.notion_reader_token:
             raise ValueError("MEETING_NOTION_READER_TOKEN을 설정하세요")
-        from notion_client import Client
-        return cls(Client(auth=s.notion_reader_token), NotionCaller(),
+        from meeting.notion_api import make_client
+        return cls(make_client(s.notion_reader_token), NotionCaller(),
                    exclude_ids=[s.notion_digest_database_id])
 
     # --- 개체와 조상 ---
@@ -188,10 +200,13 @@ class NotionCollector:
         if external_id not in self._profiles:
             try:
                 u = self._call(self._client.users.retrieve, user_id=external_id)
-            except Exception as e:
+            except APIResponseError as e:
+                if str(e.code) == "restricted_resource":
+                    raise RuntimeError("Notion 수집용 연동에 '사용자 정보 읽기' 기능이 꺼져 있습니다 "
+                                       "(docs/setup.md 13절).") from e
                 if not is_not_found(e):
                     raise
-                u = {"id": external_id}
+                u = {"id": external_id}  # 탈퇴한 사용자 등: ID로 표시한다
             if u.get("type") == "bot":
                 self._bots.add(external_id)
             email = (u.get("person") or {}).get("email")
@@ -213,7 +228,8 @@ class NotionCollector:
             resp = self._call(self._client.search, **kw)
             self._recent += resp.get("results", [])
             self._recent_cursor = resp.get("next_cursor")
-            self._recent_done = not resp.get("has_more")
+            # 커서 없이 has_more만 참인 응답이 와도 처음부터 다시 받지 않는다
+            self._recent_done = not resp.get("has_more") or not self._recent_cursor
         return [p for p in self._recent if _dt(p["last_edited_time"]) >= oldest]
 
     def channel_of(self, page_id: str) -> str | None:
@@ -254,14 +270,15 @@ class NotionCollector:
                 raise
             for c in resp.get("results", []):
                 author = c["created_by"]["id"]
-                if _dt(c["created_time"]) < oldest or self._is_bot(author):
+                touched = _edited_at(c) or _dt(c["created_time"])  # 최근에 고친 옛 댓글도 반영한다
+                if touched < oldest or self._is_bot(author):
                     continue
                 out.append(Message(
                     platform="notion", source_id=c["id"], channel_external_id=channel_id,
                     author_external_id=author, thread_key=page["id"], kind="comment",
-                    body=_plain(c.get("rich_text")),
+                    body=_comment_body(c),
                     permalink=f"{page['url']}?d={norm_id(c['discussion_id'])}",
-                    raw=c, created_at=_dt(c["created_time"]), edited_at=None))
+                    raw=c, created_at=_dt(c["created_time"]), edited_at=_edited_at(c)))
             if not resp.get("has_more"):
                 return out
             cursor = resp.get("next_cursor")

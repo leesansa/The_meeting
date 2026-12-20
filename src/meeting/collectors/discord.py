@@ -2,7 +2,7 @@
 import re
 import time
 from collections.abc import Iterator, Sequence
-from datetime import datetime
+from datetime import datetime, timedelta
 from typing import Any
 
 import httpx
@@ -69,19 +69,33 @@ class DiscordAPI:
         raise RuntimeError(f"Discord 요청 제한이 계속되어 중단합니다: {path}")
 
 
-def _is_public(channel: dict, guild_id: str) -> bool:
-    for o in channel.get("permission_overwrites") or []:
-        if o.get("id") == guild_id and int(o.get("deny") or 0) & VIEW_CHANNEL:
-            return False
-    return True
+def _is_public(channel: dict, guild_id: str, roles: dict[str, int],
+               member_roles: tuple[str, ...] = ()) -> bool:
+    """@everyone만 가진 사람, 또는 @everyone + 설정한 '전 직원' 역할 하나를 가진 사람이
+    이 채널을 볼 수 있으면 공개로 본다. Discord의 계산 순서를 따른다:
+    역할 기본 권한을 합침 → 채널의 @everyone deny/allow → 채널의 그 역할 deny/allow."""
+    overwrites = {o.get("id"): (int(o.get("allow") or 0), int(o.get("deny") or 0))
+                  for o in channel.get("permission_overwrites") or [] if o.get("type", 0) == 0}
+
+    def can_view(extra: str | None) -> bool:
+        perms = roles.get(guild_id, 0) | (roles.get(extra, 0) if extra else 0)
+        for rid in (guild_id, extra):
+            if rid and rid in overwrites:
+                allow, deny = overwrites[rid]
+                perms = (perms & ~deny) | allow
+        return bool(perms & VIEW_CHANNEL)
+
+    return any(can_view(r) for r in (None, *member_roles))
 
 
 class DiscordCollector:
     platform = "discord"
 
-    def __init__(self, api: DiscordAPI, guild_id: str):
+    def __init__(self, api: DiscordAPI, guild_id: str, member_roles: tuple[str, ...] = ()):
         self._api = api
         self._guild = guild_id
+        self._member_roles = member_roles
+        self._roles: dict[str, int] | None = None
         self._profiles: dict[str, UserProfile] = {}
         self._active: list[dict] | None = None
         self._intent_ok = False
@@ -92,11 +106,17 @@ class DiscordCollector:
             raise ValueError("MEETING_DISCORD_BOT_TOKEN과 MEETING_DISCORD_GUILD_ID를 설정하세요")
         http = httpx.Client(base_url=API_BASE, headers={"Authorization": f"Bot {s.discord_bot_token}"},
                             timeout=30)
-        return cls(DiscordAPI(http), s.discord_guild_id)
+        return cls(DiscordAPI(http), s.discord_guild_id, s.discord_member_role_id_list)
+
+    def _public(self, channel: dict) -> bool:
+        if self._roles is None:  # 역할 목록은 수집기 하나에서 한 번만 받는다
+            self._roles = {r["id"]: int(r.get("permissions") or 0)
+                           for r in self._api.get(f"/guilds/{self._guild}/roles")}
+        return _is_public(channel, self._guild, self._roles, self._member_roles)
 
     def list_channels(self) -> list[ChannelInfo]:
         return [ChannelInfo(c["id"], c["name"]) for c in self._api.get(f"/guilds/{self._guild}/channels")
-                if c.get("type") in CHANNEL_TYPES and _is_public(c, self._guild)]
+                if c.get("type") in CHANNEL_TYPES and self._public(c)]
 
     def _remember(self, author: dict) -> UserProfile:
         p = UserProfile(author["id"], author.get("global_name") or author.get("username") or author["id"], None)
@@ -161,7 +181,7 @@ class DiscordCollector:
     def _check_public(self, channel_id: str) -> None:
         """켠 뒤에 비공개로 바뀐 채널은 수집하지 않는다(아무것도 지우지 않고 채널 오류로 남김)."""
         ch = self._api.get(f"/channels/{channel_id}")
-        if ch.get("type") not in CHANNEL_TYPES or not _is_public(ch, self._guild):
+        if ch.get("type") not in CHANNEL_TYPES or not self._public(ch):
             raise ChannelNotPublic(f"공개 채널이 아닙니다: #{ch.get('name', channel_id)}. 관리 화면에서 수집을 끄세요.")
 
     def _active_threads(self) -> list[dict]:
@@ -170,19 +190,38 @@ class DiscordCollector:
         return self._active
 
     def _archived_threads(self, channel_id: str, oldest: datetime) -> Iterator[dict]:
-        before = None
+        """보관된 공개 스레드를 최근 보관 순으로 넘긴다. API의 before는 "그 시각보다 이전"이라,
+        같은 시각에 보관된 스레드가 페이지 경계에 걸치면 빠진다. 그래서 먼저 마지막 시각 + 1밀리초로
+        다시 요청해 같은 시각의 나머지를 받고, 새 스레드가 없으면 그 시각을 넘어간다."""
+        seen: set[str] = set()
+        before: str | None = None
+        inclusive_at: datetime | None = None  # +1밀리초로 다시 요청한 시각
+        used: set[str] = set()
         while True:
             resp = self._api.get(f"/channels/{channel_id}/threads/archived/public", limit=PAGE,
                                  **({"before": before} if before else {}))
             threads = resp.get("threads", [])
+            new = 0
             for t in threads:
                 stamp = (t.get("thread_metadata") or {}).get("archive_timestamp")
                 if stamp and dt_from_iso(stamp) < oldest:
                     return
+                if t["id"] in seen:
+                    continue
+                seen.add(t["id"])
+                new += 1
                 yield t
             if not resp.get("has_more") or not threads:
                 return
-            before = threads[-1]["thread_metadata"]["archive_timestamp"]
+            last = dt_from_iso(threads[-1]["thread_metadata"]["archive_timestamp"])
+            if new and last != inclusive_at:
+                inclusive_at = last
+                before = (last + timedelta(milliseconds=1)).isoformat()
+            else:
+                before = last.isoformat()
+            if before in used:  # 같은 요청을 다시 보내게 되면 끝 (비정상 응답 방어)
+                return
+            used.add(before)
 
     def _threads_to_scan(self, channel_id: str, oldest: datetime, follow: Sequence[str]) -> list[str]:
         ids: list[str] = []

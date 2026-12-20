@@ -54,3 +54,12 @@ def test_single_huge_message_is_truncated():
     t = Thread("1:T", "slack", "dev", [ThreadMessage("m1", "김", NOW_KST, "가" * 5000, "u")])
     [c] = chunk_thread(t, 1000)
     assert len(thread_text(c)) <= 1000 and c.messages[0].body.endswith("…(생략)")
+
+
+def test_long_author_name_is_shortened_and_lines_fit():
+    t = Thread("1:T", "slack", "dev",
+               [ThreadMessage(f"m{i}", "이" * 300, NOW_KST, "가" * 150, "u") for i in range(3)])
+    chunks = chunk_thread(t, 200)
+    lines = [line for c in chunks for line in thread_text(c).split("\n")]
+    assert lines and all(len(line) <= 200 for line in lines)
+    assert "이" * 40 + "…" in lines[0]

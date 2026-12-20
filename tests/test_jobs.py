@@ -126,7 +126,8 @@ def test_daily_job_all_platforms_failing_is_failed(sessions):
 
 def test_daily_job_survives_notifier_failure(sessions):
     _channel(sessions, "slack", "C1", "dev")
-    fakes = {"slack": FakeCollector("slack", {"C1": RuntimeError("boom")})}
+    _channel(sessions, "slack", "C2", "design")
+    fakes = {"slack": FakeCollector("slack", {"C1": RuntimeError("boom"), "C2": 1})}
     out = jobs.daily_job(sessions, Settings(**BASE, slack_bot_token="x"), now=NOW,
                          collector_for=fakes.__getitem__, notifier=Recorder(ok=False))
     assert out.status == "warning"
@@ -174,3 +175,44 @@ def test_digest_job_unexpected_error_is_failed(sessions, monkeypatch):
 def test_week_of_uses_korea_time():
     assert jobs.week_of(datetime(2026, 12, 20, 16, 0, tzinfo=UTC)) == date(2026, 12, 21)
     assert jobs.week_of(datetime(2026, 12, 19, 3, 0, tzinfo=UTC)) == date(2026, 12, 14)
+
+
+def test_daily_job_platform_with_all_channels_failing_is_failed(sessions):
+    _channel(sessions, "slack", "C1", "dev")
+    _channel(sessions, "slack", "C2", "design")
+    fakes = {"slack": FakeCollector("slack", {"C1": RuntimeError("invalid_auth"), "C2": RuntimeError("invalid_auth")})}
+    out = jobs.daily_job(sessions, Settings(**BASE, slack_bot_token="x"), now=NOW,
+                         collector_for=fakes.__getitem__, notifier=Recorder())
+    assert out.status == "failed"
+
+
+def test_daily_job_purge_failure_alone_is_warning(sessions, monkeypatch):
+    _channel(sessions, "slack", "C1", "dev")
+    fakes = {"slack": FakeCollector("slack", {"C1": 1})}
+
+    def broken(*a, **k):
+        raise RuntimeError("lock wait timeout")
+
+    monkeypatch.setattr(jobs, "purge_expired_messages", broken)
+    out = jobs.daily_job(sessions, Settings(**BASE, slack_bot_token="x"), now=NOW,
+                         collector_for=fakes.__getitem__, notifier=Recorder())
+    assert out.status == "warning" and "보관 기간 정리 실패" in out.summary
+    no_platform = jobs.daily_job(sessions, Settings(**BASE), now=NOW,
+                                 collector_for=fakes.__getitem__, notifier=Recorder())
+    assert no_platform.status == "warning"
+
+
+def test_digest_job_uses_as_of_for_period(sessions, monkeypatch):
+    seen = {}
+
+    def fake_run_digest(*a, now, **k):
+        seen["now"] = now
+        return DigestResult(date(2026, 12, 21), 1, None, 0)
+
+    monkeypatch.setattr(jobs, "run_digest", fake_run_digest)
+    first = datetime(2026, 12, 25, 7, 0, tzinfo=UTC)
+    jobs.digest_job(sessions, Settings(**BASE), now=first + timedelta(hours=1), week_start=date(2026, 12, 21),
+                    llm=FakeLLM([]), publisher=None, notifier=Recorder(), attempt=2, as_of=first)
+    assert seen["now"] == first
+    with sessions() as s:
+        assert recent_runs(s)[0].started_at == (first + timedelta(hours=1)).replace(tzinfo=None)

@@ -216,3 +216,85 @@ def test_channel_that_cannot_be_seen_is_an_error():
     ws.hide("p-b")
     with pytest.raises(RuntimeError, match="볼 수 없습니다"):
         collector(ws).collect("p-b", OLDEST, [])
+
+
+def test_recent_pages_stops_without_cursor():
+    ws = base_ws()  # 모든 페이지가 기준 시각보다 새로워야 검색을 계속 넘긴다
+    ws.add_page("p-a", "A", parent=("workspace", ""), created_by="u-kim", created_at=NEW)
+    ws.add_page("p-new", "새 글", parent=("page_id", "p-a"), created_by="u-kim", created_at=NEW)
+    real = ws.client.search
+
+    def broken_search(**kw):
+        r = real(**kw)
+        return {**r, "has_more": True, "next_cursor": None}
+
+    ws.client.search = broken_search
+    calls = []
+    real_count = ws.count
+
+    def guarded(**kw):
+        calls.append(1)
+        if len(calls) > 5:
+            raise AssertionError("search loops forever")
+        return broken_search(**kw)
+
+    ws.client.search = guarded
+    collector(ws).collect("p-a", OLDEST, [])
+    assert len(calls) == 1 and real_count("search") == 1
+
+
+# --- 미뤄둔 문제 정리: 사용자 권한, 댓글 수정·첨부, 가짜 Notion ---
+def test_missing_user_capability_is_a_clear_error():
+    ws = base_ws()
+    ws.users_restricted = True
+    with pytest.raises(RuntimeError, match="사용자 정보 읽기"):
+        collector(ws).user_profile("u-kim")
+
+
+def test_deleted_user_falls_back_to_id():
+    p = collector(base_ws()).user_profile("u-gone")
+    assert p.display_name == "u-gone" and p.email is None
+
+
+def _comment_ws(**kw):
+    ws = channel_ws()
+    ws.add_page("p-1", "P1", parent=("page_id", "p-a"), created_by="u-kim", created_at=NEW)
+    ws.add_comment("p-1", "c-1", "u-lee", kw.pop("text", "의견"), at=NEW, discussion_id="d-1", **kw)
+    return ws
+
+
+def _comment(ws):
+    return next(m for m in collector(ws).collect("p-a", OLDEST, []).messages if m.kind == "comment")
+
+
+def test_edited_comment_sets_edited_at():
+    m = _comment(_comment_ws(edited_at=NEW + timedelta(hours=2)))
+    assert m.edited_at == NEW + timedelta(hours=2)
+    assert _comment(_comment_ws()).edited_at is None
+
+
+def test_attachment_only_comment_has_placeholder_body():
+    assert _comment(_comment_ws(text="", attachments=2)).body == "[첨부 2개]"
+
+
+def test_comment_with_text_and_attachment():
+    assert _comment(_comment_ws(text="자료 첨부합니다", attachments=1)).body == "자료 첨부합니다 [첨부 1개]"
+
+
+def test_fake_matches_api_shapes():
+    from meeting.collectors.notion import _dt
+    ws = channel_ws()
+    assert ws.pages["p-a"]["created_time"].endswith(".000Z")
+    assert _dt(ws.pages["p-a"]["created_time"]) == OLD
+    ws.hide("p-b")
+    with pytest.raises(Exception) as err:
+        ws.client.comments.list(block_id="p-b")
+    assert err.value.code == "object_not_found"
+
+
+def test_old_comment_edited_recently_is_collected():
+    ws = channel_ws()
+    ws.add_page("p-1", "P1", parent=("page_id", "p-a"), created_by="u-kim", created_at=NEW)
+    ws.add_comment("p-1", "c-1", "u-lee", "고친 의견", at=OLD, discussion_id="d-1", edited_at=NEW)
+    m = _comment(ws)
+    assert m.body == "고친 의견" and m.created_at == OLD and m.edited_at == NEW

@@ -1,0 +1,30 @@
+[build-system]
+requires = ["setuptools>=68"]
+build-backend = "setuptools.build_meta"
+
+[project]
+name = "meeting"
+version = "0.1.0"
+description = "사내 회의 자료 자동화: Slack/Notion/Discord 대화 수집, 조회, 주간 요약"
+requires-python = ">=3.11"
+dependencies = [
+  "sqlalchemy>=2.0",
+  "pymysql[rsa]>=1.1",
+  "alembic>=1.13",
+  "pydantic-settings>=2.2",
+  "slack_sdk>=3.27",
+  "streamlit>=1.42",
+  "Authlib>=1.3",
+]
+
+[project.optional-dependencies]
+dev = ["pytest>=8"]
+
+[tool.setuptools.packages.find]
+where = ["src"]
+
+[tool.setuptools.package-data]
+meeting = ["db/migrations/*.py", "db/migrations/versions/*.py", "db/migrations/script.py.mako"]
+
+[tool.pytest.ini_options]
+testpaths = ["tests"]

@@ -8,7 +8,7 @@ from meeting.auth import Role, can_view, login_email, oidc_identity_ok, resolve_
 from meeting.collectors.slack import SlackCollector
 from meeting.config import get_settings
 from meeting.db.engine import make_engine, session_factory
-from meeting.webapp.views import admin_view, search_view
+from meeting.webapp.views import admin_view, digests_view, search_view
 
 st.set_page_config(page_title="회의 자료 · 발언 조회", layout="wide")
 
@@ -60,7 +60,7 @@ def main() -> None:
             st.logout()
         return
 
-    pages = ["조회"] + (["관리"] if can_view(role, "admin") else [])
+    pages = ["조회", "주간 자료"] + (["관리"] if can_view(role, "admin") else [])
     with st.sidebar:
         page = st.radio("메뉴", pages)
         st.caption(f"{email} · {role.value}")
@@ -70,6 +70,8 @@ def main() -> None:
     with sessions() as s:
         if page == "조회":
             search_view(s, (person_id, role))
+        elif page == "주간 자료":
+            digests_view(s, (person_id, role))
         else:
             admin_view(s, (person_id, Role.ADMIN), lambda: SlackCollector.from_settings(settings))
 

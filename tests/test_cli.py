@@ -45,3 +45,17 @@ def test_collector_factory_builds_discord_collector():
     from meeting.config import Settings
     s = Settings(database_url="x", discord_bot_token="t", discord_guild_id="G1", _env_file=None)
     assert isinstance(cli._collector("discord", s), DiscordCollector)
+
+
+def test_collect_notion_uses_notion_collector(monkeypatch):
+    seen = []
+    _patch(monkeypatch, [ChannelReport(1, saved=1)])
+    monkeypatch.setattr(cli, "_collector", lambda platform, settings: seen.append(platform) or object())
+    assert cli.main(["collect", "notion"]) == 0 and seen == ["notion"]
+
+
+def test_collector_factory_builds_notion_collector():
+    from meeting.collectors.notion import NotionCollector
+    from meeting.config import Settings
+    s = Settings(database_url="x", notion_reader_token="t", _env_file=None)
+    assert isinstance(cli._collector("notion", s), NotionCollector)

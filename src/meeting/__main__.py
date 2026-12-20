@@ -23,25 +23,18 @@ def _sessions(settings):
 
 
 def _collector(platform: str, settings):
-    if platform == "slack":
-        from meeting.collectors.slack import SlackCollector
-        return SlackCollector.from_settings(settings)
-    if platform == "discord":
-        from meeting.collectors.discord import DiscordCollector
-        return DiscordCollector.from_settings(settings)
-    if platform == "notion":
-        from meeting.collectors.notion import NotionCollector
-        return NotionCollector.from_settings(settings)
-    raise SystemExit(f"지원하지 않는 플랫폼: {platform}")
+    from meeting.jobs import make_collector
+    try:
+        return make_collector(platform, settings)
+    except ValueError as e:
+        if str(e).startswith("지원하지 않는 플랫폼"):
+            raise SystemExit(str(e))
+        raise
 
 
 def _run(sessions, collector, settings):
-    from meeting.runner import run_collection
-    return run_collection(
-        sessions, collector, now=datetime.now(UTC), rescan_days=settings.rescan_days,
-        initial_backfill_days=settings.initial_backfill_days,
-        thread_followup_days=settings.thread_followup_days,
-    )
+    from meeting.jobs import collect_platform
+    return collect_platform(sessions, collector, settings, datetime.now(UTC))
 
 
 def _run_digest(sessions, settings, *, week_start, publish: bool):

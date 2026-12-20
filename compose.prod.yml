@@ -5,7 +5,13 @@ x-app: &app
   image: the-meeting:latest
   env_file: .env
   environment:
-    MEETING_DATABASE_URL: "mysql+pymysql://meeting:${MYSQL_APP_PASSWORD:?MYSQL_APP_PASSWORD를 .env에 넣으세요}@mysql:3306/meeting?charset=utf8mb4"
+    # 접속 정보를 항목별로 넘긴다 (비밀번호에 기호가 있어도 접속 주소가 깨지지 않음).
+    MEETING_DATABASE_URL: ""
+    MEETING_DB_HOST: mysql
+    MEETING_DB_PORT: "3306"
+    MEETING_DB_USER: meeting
+    MEETING_DB_PASSWORD: ${MYSQL_APP_PASSWORD:?MYSQL_APP_PASSWORD를 .env에 넣으세요}
+    MEETING_DB_NAME: meeting
   depends_on:
     mysql:
       condition: service_healthy
@@ -39,7 +45,13 @@ services:
       # 서버 자신에게만 연다. 직원은 사내 HTTPS 리버스 프록시를 거쳐 접속한다 (docs/setup.md 14절).
       - "127.0.0.1:8501:8501"
     volumes:
-      - ./.streamlit/secrets.toml:/app/.streamlit/secrets.toml:ro
+      # 파일이 없으면 Docker가 같은 이름의 폴더를 만들지 않고 시작을 거부한다.
+      - type: bind
+        source: ./.streamlit/secrets.toml
+        target: /app/.streamlit/secrets.toml
+        read_only: true
+        bind:
+          create_host_path: false
     healthcheck:
       test: ["CMD", "python", "-c", "import urllib.request; urllib.request.urlopen('http://127.0.0.1:8501/_stcore/health')"]
       interval: 30s

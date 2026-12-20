@@ -23,6 +23,8 @@ python -m venv .venv && .venv/bin/pip install -e .
 
 - `MEETING_ADMIN_EMAILS` 는 JSON 배열입니다: `MEETING_ADMIN_EMAILS='["admin@company.com"]'`
 - DB 접속 주소에는 반드시 `?charset=utf8mb4` 가 붙어야 합니다 (빠지면 자동으로 붙고, 다른 값이면 실행이 거부됩니다).
+- 주소 하나(`MEETING_DATABASE_URL`) 대신 항목별로 넣을 수도 있습니다: `MEETING_DATABASE_URL`을 비우고 `MEETING_DB_HOST`, `MEETING_DB_PORT`(기본 3306), `MEETING_DB_USER`, `MEETING_DB_PASSWORD`, `MEETING_DB_NAME`(기본 meeting)을 넣습니다. 비밀번호에 `@ / # :` 같은 기호가 있으면 이 방식을 쓰세요. 둘 다 있으면 `MEETING_DATABASE_URL`이 우선입니다.
+- `.env`에는 토큰과 비밀번호가 들어 있으니 서버 운영 계정만 읽게 하세요: `chmod 600 .env`
 
 ## 3. 채널 켜고 수집하기
 
@@ -245,7 +247,7 @@ Notion은 채팅이 아니라서 **페이지 댓글**과 **페이지 생성·수
    MYSQL_APP_PASSWORD=<앱 비밀번호>
    ```
 
-   `MEETING_DATABASE_URL`은 Compose가 `mysql` 컨테이너 주소로 덮어씁니다.
+   DB 접속 정보는 Compose가 `mysql` 컨테이너 기준으로 항목별로 넘기므로(`MEETING_DB_*`), 비밀번호에 기호가 있어도 됩니다. 단, 비밀번호에 `$`가 있으면 Compose가 변수로 읽으니 값을 작은따옴표로 감싸세요(예: `MYSQL_APP_PASSWORD='ab$cd'`). `.env`는 `chmod 600 .env`로 운영 계정만 읽게 하세요.
 2. 실패 알림을 받을 **Slack 운영 채널**을 만들고(비공개도 됩니다) 봇을 `/invite @앱이름`으로 초대합니다.
    - Slack 앱의 **OAuth & Permissions → Bot Token Scopes**에 `chat:write`를 추가하고 **Reinstall to Workspace**를 누릅니다.
    - `.env`에 채널 ID(채널 정보 맨 아래, C로 시작)를 넣습니다: `MEETING_OPS_SLACK_CHANNEL=<채널 ID>`
@@ -261,8 +263,7 @@ Notion은 채팅이 아니라서 **페이지 댓글**과 **페이지 생성·수
 
    - 조회 화면 컨테이너는 서버 자신(`127.0.0.1:8501`)에만 열립니다. 사내 리버스 프록시(nginx 등)에 **HTTPS** 주소(예: `https://meeting.<사내 도메인>`)를 만들어 `http://127.0.0.1:8501`로 넘기세요. Streamlit은 웹소켓을 쓰므로 프록시에서 웹소켓 업그레이드를 허용해야 합니다.
    - 1절의 Redirect URL과 `.streamlit/secrets.toml`의 `redirect_uri`도 이 HTTPS 주소 + `/oauth2callback`으로 맞춥니다. Slack 로그인은 HTTPS 주소를 요구하고, 검색 결과와 로그인 쿠키가 사내망에서 암호화 없이 오가지 않게 하기 위해서입니다.
-   - `.streamlit/secrets.toml`이 서버에 없으면 Docker가 같은 이름의 빈 폴더를 만들어 로그인이 깨집니다. 먼저 파일을 만든 뒤 실행하세요.
-   - DB 비밀번호에는 영문과 숫자만 쓰세요. `@ / # :` 같은 기호는 DB 접속 주소를 깨뜨립니다.
+   - `.streamlit/secrets.toml`이 서버에 없으면 Compose가 `webapp` 시작을 거부합니다. 먼저 파일을 만든 뒤 실행하세요.
    - MySQL 포트는 밖으로 열지 않습니다.
 4. 처음 한 번은 직접 돌려서 확인합니다.
 

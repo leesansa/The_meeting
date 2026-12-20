@@ -76,3 +76,15 @@ access_log = Table(
     Column("params", JSON),
     Column("created_at", DT, nullable=False),
 )
+
+digests = Table(
+    "digests", metadata,
+    Column("id", BigInteger, primary_key=True, autoincrement=True),
+    Column("week_start", Date, nullable=False, unique=True),
+    Column("period_end", DT, nullable=False),
+    Column("content_md", MEDIUMTEXT, nullable=False),
+    Column("model", String(200), nullable=False),
+    Column("notion_page_id", String(100)),
+    Column("created_at", DT, nullable=False),
+    Column("updated_at", DT, nullable=False),
+)

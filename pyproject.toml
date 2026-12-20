@@ -15,6 +15,8 @@ dependencies = [
   "slack_sdk>=3.27",
   "streamlit>=1.42",
   "Authlib>=1.3",
+  "openai>=1.0",
+  "notion-client>=2.2",
 ]
 
 [project.optional-dependencies]

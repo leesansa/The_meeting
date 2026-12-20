@@ -10,6 +10,7 @@ class Settings(BaseSettings):
     database_url: str
     slack_bot_token: str = ""
     slack_workspace_domain: str = ""
+    slack_team_id: str = ""  # 로그인 허용 워크스페이스 (T로 시작)
     admin_emails: frozenset[str] = frozenset()
     env: Literal["dev", "prod"] = "prod"
     dev_login_email: str | None = None

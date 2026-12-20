@@ -4,7 +4,7 @@
 """
 import streamlit as st
 
-from meeting.auth import Role, can_view, login_email, resolve_role
+from meeting.auth import Role, can_view, login_email, oidc_identity_ok, resolve_role
 from meeting.collectors.slack import SlackCollector
 from meeting.config import get_settings
 from meeting.db.engine import make_engine, session_factory
@@ -18,11 +18,20 @@ def _sessions():
     return session_factory(make_engine(get_settings().database_url))
 
 
-def _oidc_email() -> str | None:
+def _oidc_email(team_id: str) -> str | None:
+    """회사 Slack 워크스페이스 사용자이고 이메일이 인증된 경우에만 이메일을 돌려준다."""
     try:
-        return st.user.email if st.user.is_logged_in else None
+        if not st.user.is_logged_in:
+            return None
+        claims = st.user.to_dict()
     except Exception:  # 인증 설정(secrets.toml)이 없으면 로그인되지 않은 것으로 본다
         return None
+    if not oidc_identity_ok(claims, team_id):
+        st.error("회사 Slack 워크스페이스 계정으로만 로그인할 수 있습니다.")
+        if st.button("로그아웃"):
+            st.logout()
+        st.stop()
+    return claims.get("email")
 
 
 def main() -> None:
@@ -30,7 +39,8 @@ def main() -> None:
     sessions = _sessions()
     st.session_state["_sessions"] = sessions
 
-    email = login_email(_oidc_email(), settings)
+    oidc = None if settings.env == "dev" and settings.dev_login_email else _oidc_email(settings.slack_team_id)
+    email = login_email(oidc, settings)
     if email is None:
         st.title("회의 자료 · 발언 조회")
         st.write("팀장과 회의 담당자만 사용할 수 있습니다.")

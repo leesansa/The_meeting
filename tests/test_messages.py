@@ -98,3 +98,16 @@ def test_reply_only_deleted_when_its_thread_was_scanned(session, slack_channel, 
     ])
     assert mark_missing_deleted(session, slack_channel, T0, set(), {"T1"}) == 1
     assert [r.body for r in search_messages(session)] == ["답2"]
+
+
+def test_english_stopword_terms_are_found(session, slack_channel, kim):
+    upsert_messages(session, slack_channel, [(make_msg("C1:1", "API 응답이 main 브랜치에서 느림"), kim)])
+    session.commit()
+    assert len(search_messages(session, keyword="api")) == 1
+    assert len(search_messages(session, keyword="main")) == 1
+
+
+def test_hyphenated_term_is_found(session, slack_channel, kim):
+    upsert_messages(session, slack_channel, [(make_msg("C1:1", "다음주 on-call 일정"), kim)])
+    session.commit()
+    assert len(search_messages(session, keyword="on-call")) == 1

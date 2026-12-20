@@ -7,13 +7,21 @@ import streamlit as st
 from sqlalchemy import select
 from sqlalchemy.orm import Session
 
-from meeting.auth import Role, log_access, set_role
-from meeting.channels import set_channel_enabled, sync_channels
+from meeting.auth import Role, apply_role_change, log_access
+from meeting.channels import apply_channel_toggle, sync_channels
 from meeting.db.tables import access_log, channels, collection_state, identities, people
 from meeting.messages import KST, MessageRow, search_messages
 
 CSV_HEADER = ["시각", "플랫폼", "채널", "작성자", "본문", "원문"]
 ROLE_LABELS = {Role.NONE: "권한 없음", Role.VIEWER: "조회자", Role.ADMIN: "관리자"}
+
+
+_FORMULA_PREFIXES = ("=", "+", "-", "@", "\t", "\r")
+
+
+def _safe_cell(value: str) -> str:
+    """엑셀이 수식으로 실행하지 않도록 수식 시작 문자 앞에 '를 붙인다."""
+    return "'" + value if value.startswith(_FORMULA_PREFIXES) else value
 
 
 def rows_to_csv(rows: list[MessageRow]) -> bytes:
@@ -22,8 +30,9 @@ def rows_to_csv(rows: list[MessageRow]) -> bytes:
     w = csv.writer(buf)
     w.writerow(CSV_HEADER)
     for r in rows:
-        w.writerow([r.created_at_kst.strftime("%Y-%m-%d %H:%M"), r.platform, r.channel_name,
-                    r.author_name, r.body, r.permalink])
+        w.writerow([r.created_at_kst.strftime("%Y-%m-%d %H:%M"), r.platform,
+                    _safe_cell(r.channel_name), _safe_cell(r.author_name), _safe_cell(r.body),
+                    r.permalink])
     return ("\ufeff" + buf.getvalue()).encode("utf-8")
 
 
@@ -31,6 +40,14 @@ def default_period(now: datetime) -> tuple[date, date]:
     """기본 조회 기간: 한국 날짜 기준 최근 7일 (서버 시간대와 무관)."""
     today = now.astimezone(KST).date()
     return today - timedelta(days=7), today
+
+
+def resolve_period(value, now: datetime) -> tuple[date, date]:
+    """날짜 입력값 → (시작, 끝). 비우면 기본 기간, 하나만 고르면 그 하루."""
+    dates = [d for d in (value if isinstance(value, (tuple, list)) else [value]) if d]
+    if not dates:
+        return default_period(now)
+    return dates[0], dates[-1]
 
 
 def search_view(session: Session, viewer: tuple[int, Role]) -> None:
@@ -53,8 +70,7 @@ def search_view(session: Session, viewer: tuple[int, Role]) -> None:
         submitted = st.form_submit_button("검색")
 
     if submitted:
-        dates = list(period) if isinstance(period, (tuple, list)) else [period]
-        start, end = dates[0], dates[-1]  # 날짜를 하나만 고르면 그 하루
+        start, end = resolve_period(period, datetime.now(UTC))
         params = {
             "person_id": person.id if person else None,
             "start": start.isoformat(), "end": end.isoformat(),
@@ -92,6 +108,8 @@ def search_view(session: Session, viewer: tuple[int, Role]) -> None:
 
 def admin_view(session: Session, admin: tuple[int, Role], slack_collector_factory) -> None:
     st.header("관리")
+    if notice := st.session_state.pop("_admin_notice", None):
+        st.warning(notice)
 
     st.subheader("수집 채널")
     if st.button("Slack 채널 목록 새로고침"):
@@ -110,25 +128,38 @@ def admin_view(session: Session, admin: tuple[int, Role], slack_collector_factor
     ).all()
     if not rows:
         st.info("등록된 채널이 없습니다. 위 버튼으로 채널 목록을 가져오세요.")
+    sessions = st.session_state["_sessions"]
+
+    def _toggle(channel_id: int, expected: bool, key: str) -> None:
+        # 사용자가 방금 바꾼 값만 쓴다. 화면을 연 뒤 다른 관리자가 바꿨다면 적용하지 않는다.
+        with sessions.begin() as s:
+            ok = apply_channel_toggle(s, channel_id, expected=expected, enabled=st.session_state[key])
+        if not ok:
+            st.session_state["_admin_notice"] = "다른 관리자가 먼저 바꿔서 적용하지 않았습니다. 최신 상태로 다시 표시합니다."
+
     for r in rows:
         c1, c2 = st.columns([3, 2])
-        on = c1.checkbox(f"{r.platform} #{r.name}", value=bool(r.enabled), key=f"ch-{r.id}")
-        if on != bool(r.enabled):
-            set_channel_enabled(session, r.id, on)
-            session.commit()
+        key = f"ch-{r.id}-{int(r.enabled)}"  # DB 값이 바뀌면 위젯도 새로 만든다
+        c1.checkbox(f"{r.platform} #{r.name}", value=bool(r.enabled), key=key,
+                    on_change=_toggle, args=(r.id, bool(r.enabled), key))
         status = "아직 수집 안 함" if r.last_run_at is None else f"마지막 수집 {r.last_run_at:%m-%d %H:%M} UTC"
         c2.caption(status + (f" · 오류: {r.last_error}" if r.last_error else ""))
 
     st.subheader("권한")
+
+    def _change_role(person_id: int, expected: Role, key: str) -> None:
+        with sessions.begin() as s:
+            ok = apply_role_change(s, admin, person_id, expected, st.session_state[key])
+        if not ok:
+            st.session_state["_admin_notice"] = "다른 관리자가 먼저 바꿔서 적용하지 않았습니다. 최신 상태로 다시 표시합니다."
+
     for p in session.execute(select(people.c.id, people.c.name, people.c.email, people.c.role)
                              .order_by(people.c.name)).all():
         current = Role(p.role)
-        chosen = st.selectbox(f"{p.name} ({p.email})", list(Role), index=list(Role).index(current),
-                              format_func=ROLE_LABELS.get, key=f"role-{p.id}")
-        if chosen is not current:
-            set_role(session, admin, p.id, chosen)
-            session.commit()
-            st.success(f"{p.name}: {ROLE_LABELS[chosen]}")
+        key = f"role-{p.id}-{current.value}"
+        st.selectbox(f"{p.name} ({p.email})", list(Role), index=list(Role).index(current),
+                     format_func=ROLE_LABELS.get, key=key,
+                     on_change=_change_role, args=(p.id, current, key))
 
     st.subheader("미확인 사용자 (사내 이메일과 연결되지 않은 계정)")
     unknown = session.execute(select(identities.c.platform, identities.c.external_id,

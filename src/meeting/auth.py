@@ -1,6 +1,7 @@
 """로그인 이메일 → 권한 판정, 권한 변경, 조회 기록 (설계 5.5.1)."""
 from datetime import UTC, datetime
 from enum import StrEnum
+from collections.abc import Mapping
 from typing import Literal
 
 from sqlalchemy import insert, select, update
@@ -66,3 +67,21 @@ def set_role(session: Session, actor: tuple[int | None, Role], target_person_id:
         raise PermissionError("권한 변경은 관리자만 할 수 있습니다")
     session.execute(update(people).where(people.c.id == target_person_id).values(role=role.value))
     log_access(session, actor_id, "set_role", {"target_person_id": target_person_id, "role": role.value})
+
+
+SLACK_TEAM_CLAIM = "https://slack.com/team_id"
+
+
+def oidc_identity_ok(claims: Mapping, team_id: str) -> bool:
+    """Slack 로그인은 다른 워크스페이스 사용자도 통과하므로, 회사 워크스페이스와 이메일 인증을 확인한다."""
+    return bool(team_id) and claims.get(SLACK_TEAM_CLAIM) == team_id and claims.get("email_verified") is True
+
+
+def apply_role_change(session: Session, actor: tuple[int | None, Role], target_person_id: int,
+                      expected: Role, role: Role) -> bool:
+    """화면에서 본 권한(expected)이 DB와 같을 때만 바꾼다. 회수된 권한이 오래된 화면 때문에 되살아나지 않게 한다."""
+    current = session.scalar(select(people.c.role).where(people.c.id == target_person_id))
+    if current != expected.value:
+        return False
+    set_role(session, actor, target_person_id, role)
+    return True

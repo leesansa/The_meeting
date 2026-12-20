@@ -78,14 +78,14 @@ class MessageRow:
 
 
 def _keyword_conditions(keyword: str) -> list:
-    """2글자 이상 단어는 ngram 전문 검색(AND), 1글자 단어는 LIKE(AND)."""
+    """한글 등 2글자 이상 단어는 ngram 전문 검색(AND), 1글자·영문 단어는 LIKE(AND)."""
     conds = []
     long_terms = []
-    for raw in keyword.split():
-        term = _BOOLEAN_OPERATORS.sub("", raw)
-        if not term:
-            continue
-        if len(term) >= 2:
+    # 연산자 문자는 공백으로 바꿔 단어를 나눈다 ("on-call" → "on", "call")
+    for term in _BOOLEAN_OPERATORS.sub(" ", keyword).split():
+        # 영문·숫자만 있는 단어는 LIKE: ngram 파서는 불용어(a, i, on, to...)가 들어간
+        # 토큰을 버리므로 "api", "main" 같은 단어가 전문 검색으로는 안 나온다.
+        if len(term) >= 2 and not term.isascii():
             long_terms.append(f'+"{term}"')
         else:
             escaped = term.replace("\\", "\\\\").replace("%", "\\%").replace("_", "\\_")

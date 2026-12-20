@@ -56,3 +56,23 @@ def test_inactive_person_has_no_access(session, kim_viewer):
 def test_log_access_stores_korean_params(session, kim_viewer):
     log_access(session, kim_viewer[0], "search", {"keyword": "결제"})
     assert session.scalar(select(access_log.c.params)) == {"keyword": "결제"}
+
+
+def test_oidc_login_requires_company_workspace_and_verified_email():
+    from meeting.auth import oidc_identity_ok
+    ok = {"email": "kim@x.com", "email_verified": True, "https://slack.com/team_id": "T1"}
+    assert oidc_identity_ok(ok, "T1")
+    assert not oidc_identity_ok({**ok, "https://slack.com/team_id": "T9"}, "T1")
+    assert not oidc_identity_ok({**ok, "email_verified": False}, "T1")
+    assert not oidc_identity_ok(ok, "")  # 회사 워크스페이스 ID가 설정되지 않으면 거부
+
+
+def test_stale_role_change_is_not_applied(session, kim_viewer, boss_admin):
+    from meeting.auth import apply_role_change
+    # 다른 관리자가 이미 김민수의 권한을 회수함
+    set_role(session, boss_admin, kim_viewer[0], Role.NONE)
+    # 오래된 화면(김민수=viewer로 보던 화면)에서 온 변경은 적용되지 않는다
+    assert apply_role_change(session, boss_admin, kim_viewer[0], Role.VIEWER, Role.ADMIN) is False
+    assert resolve_role(session, "kim@x.com", frozenset())[1] is Role.NONE
+    assert apply_role_change(session, boss_admin, kim_viewer[0], Role.NONE, Role.VIEWER) is True
+    assert resolve_role(session, "kim@x.com", frozenset())[1] is Role.VIEWER

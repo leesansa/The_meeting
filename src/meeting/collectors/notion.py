@@ -216,15 +216,48 @@ class NotionCollector:
                 created_at=_dt(stamp), edited_at=None))
         return out
 
+    def _comments(self, channel_id: str, page: dict, oldest: datetime) -> list[Message]:
+        out, cursor = [], None
+        while True:
+            kw = {"block_id": page["id"], "page_size": PAGE}
+            if cursor:
+                kw["start_cursor"] = cursor
+            resp = self._call(self._client.comments.list, **kw)
+            for c in resp.get("results", []):
+                author = c["created_by"]["id"]
+                if _dt(c["created_time"]) < oldest or self._is_bot(author):
+                    continue
+                out.append(Message(
+                    platform="notion", source_id=c["id"], channel_external_id=channel_id,
+                    author_external_id=author, thread_key=page["id"], kind="comment",
+                    body=_plain(c.get("rich_text")),
+                    permalink=f"{page['url']}?d={norm_id(c['discussion_id'])}",
+                    raw=c, created_at=_dt(c["created_time"]), edited_at=None))
+            if not resp.get("has_more"):
+                return out
+            cursor = resp.get("next_cursor")
+
     def collect(self, channel_external_id: str, oldest: datetime,
                 follow_threads: Sequence[str]) -> CollectResult:
         channel = norm_id(channel_external_id)
         out: list[Message] = []
+        pages: dict[str, dict] = {}
         for page in self._recent_pages(oldest):
             node = ("page", norm_id(page["id"]))
             self._remember(node, page)
             if _trashed(page) or self.channel_of(page["id"]) != channel:
                 continue
+            pages[node[1]] = page
             out += self._edit_records(channel_external_id, page, oldest)
+        # 최근 30일 안에 댓글이 있던 페이지는 본문이 오래돼도 댓글을 다시 확인한다.
+        for pid in follow_threads:
+            key = norm_id(pid)
+            if key in pages or self.channel_of(pid) != channel:
+                continue
+            page = self._fetch(("page", key))
+            if page is not None and not _trashed(page):
+                pages[key] = page
+        for page in pages.values():
+            out += self._comments(channel_external_id, page, oldest)
         # Notion 기록은 삭제로 표시하지 않는다(해결된 댓글이 API에서 사라지므로).
         return CollectResult(messages=out, scanned_threads=set())

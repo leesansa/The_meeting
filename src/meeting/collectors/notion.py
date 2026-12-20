@@ -3,9 +3,10 @@
 "채널"은 공유된 개체 중 가장 위의 것(부모가 워크스페이스이거나 연동이 볼 수 없는 것)이고,
 그 아래 페이지는 모두 그 채널 범위다.
 """
-from collections.abc import Iterable
+from collections.abc import Iterable, Sequence
+from datetime import datetime
 
-from meeting.domain import ChannelInfo
+from meeting.domain import ChannelInfo, CollectResult, Message, UserProfile
 from meeting.notion_api import NotionCaller, is_not_found
 
 PAGE = 100
@@ -29,6 +30,10 @@ def _title(obj: dict) -> str:
     return "(제목 없음)"
 
 
+def _dt(s: str) -> datetime:
+    return datetime.fromisoformat(s.replace("Z", "+00:00"))
+
+
 def _trashed(obj: dict) -> bool:
     return bool(obj.get("in_trash") or obj.get("archived"))
 
@@ -42,6 +47,11 @@ class NotionCollector:
         self._exclude = {norm_id(i) for i in exclude_ids if i}
         self._objects: dict[Node, dict | None] = {}
         self._roots: dict[Node, Node | None] = {}
+        self._profiles: dict[str, UserProfile] = {}
+        self._bots: set[str] = set()
+        self._recent: list[dict] = []
+        self._recent_cursor: str | None = None
+        self._recent_done = False
 
     @classmethod
     def from_settings(cls, s) -> "NotionCollector":
@@ -151,3 +161,70 @@ class NotionCollector:
             name = _title(obj) if node[0] == "page" else "[DB] " + _title(obj)
             out.append(ChannelInfo(obj["id"], name))
         return sorted(out, key=lambda c: c.name)
+
+    # --- 작성자 ---
+    def user_profile(self, external_id: str) -> UserProfile:
+        if external_id not in self._profiles:
+            try:
+                u = self._call(self._client.users.retrieve, user_id=external_id)
+            except Exception as e:
+                if not is_not_found(e):
+                    raise
+                u = {"id": external_id}
+            if u.get("type") == "bot":
+                self._bots.add(external_id)
+            email = (u.get("person") or {}).get("email")
+            self._profiles[external_id] = UserProfile(external_id, u.get("name") or external_id, email)
+        return self._profiles[external_id]
+
+    def _is_bot(self, user_id: str) -> bool:
+        self.user_profile(user_id)
+        return user_id in self._bots
+
+    # --- 최근 수정 페이지 (검색 결과는 채널끼리 함께 쓴다) ---
+    def _recent_pages(self, oldest: datetime) -> list[dict]:
+        while not self._recent_done and (
+                not self._recent or _dt(self._recent[-1]["last_edited_time"]) >= oldest):
+            kw = {"filter": {"property": "object", "value": "page"},
+                  "sort": {"timestamp": "last_edited_time", "direction": "descending"}, "page_size": PAGE}
+            if self._recent_cursor:
+                kw["start_cursor"] = self._recent_cursor
+            resp = self._call(self._client.search, **kw)
+            self._recent += resp.get("results", [])
+            self._recent_cursor = resp.get("next_cursor")
+            self._recent_done = not resp.get("has_more")
+        return [p for p in self._recent if _dt(p["last_edited_time"]) >= oldest]
+
+    def channel_of(self, page_id: str) -> str | None:
+        root = self._root(("page", norm_id(page_id)))
+        return root[1] if root else None
+
+    def _edit_records(self, channel_id: str, page: dict, oldest: datetime) -> list[Message]:
+        title = _title(page)
+        out = []
+        created, edited = page["created_time"], page["last_edited_time"]
+        events = [("created", created, page["created_by"]["id"], "[생성] ")]
+        if edited != created:
+            events.append((f"edited:{edited}", edited, page["last_edited_by"]["id"], "[수정] "))
+        for suffix, stamp, author, prefix in events:
+            if _dt(stamp) < oldest or self._is_bot(author):
+                continue
+            out.append(Message(
+                platform="notion", source_id=f"{page['id']}:{suffix}", channel_external_id=channel_id,
+                author_external_id=author, thread_key=page["id"], kind="page_edit", body=prefix + title,
+                permalink=page["url"], raw={"page_id": page["id"], "title": title},
+                created_at=_dt(stamp), edited_at=None))
+        return out
+
+    def collect(self, channel_external_id: str, oldest: datetime,
+                follow_threads: Sequence[str]) -> CollectResult:
+        channel = norm_id(channel_external_id)
+        out: list[Message] = []
+        for page in self._recent_pages(oldest):
+            node = ("page", norm_id(page["id"]))
+            self._remember(node, page)
+            if _trashed(page) or self.channel_of(page["id"]) != channel:
+                continue
+            out += self._edit_records(channel_external_id, page, oldest)
+        # Notion 기록은 삭제로 표시하지 않는다(해결된 댓글이 API에서 사라지므로).
+        return CollectResult(messages=out, scanned_threads=set())

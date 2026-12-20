@@ -67,6 +67,49 @@ def _llm_eval(sessions, settings, *, models: list[str], week_start, threads: int
     print(f"보고서를 저장했습니다: {out} (사내 대화가 담겨 있으니 커밋하거나 공유하지 마세요)")
 
 
+def _digest_deps(settings, publish: bool = True):
+    from meeting.digest.notion import NotionPublisher
+    from meeting.llm import OpenAICompatibleClient
+    publisher = None
+    if publish and settings.notion_token and settings.notion_digest_database_id:
+        publisher = NotionPublisher.from_settings(settings)
+    return OpenAICompatibleClient.from_settings(settings), publisher
+
+
+def _daily(sessions, settings):
+    from meeting import jobs
+    from meeting.notify import notifier_from_settings
+    return jobs.daily_job(sessions, settings, now=datetime.now(UTC),
+                          collector_for=lambda p: jobs.make_collector(p, settings),
+                          notifier=notifier_from_settings(settings))
+
+
+def _start_scheduler(sessions, settings) -> None:
+    import logging
+
+    from meeting import jobs
+    from meeting.notify import notifier_from_settings
+    from meeting.scheduler import build_scheduler
+
+    logging.basicConfig(level=logging.INFO, format="%(asctime)s %(levelname)s %(name)s: %(message)s")
+
+    def run_daily():
+        print(f"매일 작업: {_daily(sessions, settings)}", flush=True)
+
+    def run_digest(week_start, attempt):
+        llm, publisher = _digest_deps(settings)
+        outcome = jobs.digest_job(sessions, settings, now=datetime.now(UTC), week_start=week_start, llm=llm,
+                                  publisher=publisher, notifier=notifier_from_settings(settings),
+                                  attempt=attempt)
+        print(f"주간 작업: {outcome}", flush=True)
+        return outcome
+
+    sched = build_scheduler(settings, run_daily=run_daily, run_digest=run_digest)
+    print(f"스케줄러 시작: 수집 {settings.schedule_collect_cron}, 주간 자료 {settings.schedule_digest_cron}"
+          " (Asia/Seoul)", flush=True)
+    sched.start()
+
+
 def main(argv: list[str] | None = None) -> int:
     parser = argparse.ArgumentParser(prog="python -m meeting")
     sub = parser.add_subparsers(dest="command", required=True)
@@ -75,6 +118,8 @@ def main(argv: list[str] | None = None) -> int:
                             ("collect", "켜진 채널의 메시지를 수집한다")):
         p = sub.add_parser(name, help=help_text)
         p.add_argument("platform", choices=["slack", "discord", "notion"])
+    sub.add_parser("scheduler", help="매일 수집·보관 기간 정리와 매주 주간 자료를 자동 실행한다 (한국 시간)")
+    sub.add_parser("daily", help="매일 작업(수집·보관 기간 정리)을 지금 한 번 실행한다")
     p = sub.add_parser("digest", help="주간 회의 자료를 만들고 Notion에 게시한다")
     p.add_argument("--week", type=date.fromisoformat, help="주 시작 월요일 (예: 2026-12-07). 없으면 이번 주")
     p.add_argument("--no-publish", action="store_true", help="Notion에 게시하지 않고 DB에만 저장")
@@ -92,6 +137,15 @@ def main(argv: list[str] | None = None) -> int:
 
     settings = _settings()
     sessions = _sessions(settings)
+
+    if args.command == "scheduler":
+        _start_scheduler(sessions, settings)
+        return 0
+
+    if args.command == "daily":
+        outcome = _daily(sessions, settings)
+        print(f"{outcome.status}: {outcome.summary}")
+        return 0 if outcome.status == "ok" else 1
 
     if args.command == "digest":
         from meeting.llm import LLMUnavailable

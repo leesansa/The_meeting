@@ -1,16 +1,22 @@
 """Discord 수집기. 상주 봇 없이 REST API로 공개 채널과 공개 스레드만 읽는다 (설계 5.1, 6장)."""
+import re
 import time
+from collections.abc import Iterator, Sequence
 from datetime import datetime
 from typing import Any
 
 import httpx
 
-from meeting.domain import ChannelInfo, UserProfile
+from meeting.domain import ChannelInfo, CollectResult, Message, UserProfile
 
 API_BASE = "https://discord.com/api/v10"
 DISCORD_EPOCH_MS = 1420070400000
 VIEW_CHANNEL = 1 << 10
 CHANNEL_TYPES = {0, 5}  # 텍스트, 공지
+MESSAGE_TYPES = {0, 19}  # 일반, 답장
+PAGE = 100
+INTENT_CHECK_MIN = 3
+MENTION = re.compile(r"<@!?(\d+)>")
 
 
 class DiscordNotFound(RuntimeError):
@@ -18,6 +24,10 @@ class DiscordNotFound(RuntimeError):
 
 
 class DiscordForbidden(RuntimeError):
+    pass
+
+
+class MessageContentIntentOff(RuntimeError):
     pass
 
 
@@ -80,3 +90,64 @@ class DiscordCollector:
     def list_channels(self) -> list[ChannelInfo]:
         return [ChannelInfo(c["id"], c["name"]) for c in self._api.get(f"/guilds/{self._guild}/channels")
                 if c.get("type") in CHANNEL_TYPES and _is_public(c, self._guild)]
+
+    def _remember(self, author: dict) -> UserProfile:
+        p = UserProfile(author["id"], author.get("global_name") or author.get("username") or author["id"], None)
+        self._profiles[p.external_id] = p
+        return p
+
+    def user_profile(self, external_id: str) -> UserProfile:
+        if external_id not in self._profiles:
+            try:
+                self._remember(self._api.get(f"/users/{external_id}"))
+            except (DiscordNotFound, DiscordForbidden, httpx.HTTPError):
+                self._profiles[external_id] = UserProfile(external_id, external_id, None)
+        return self._profiles[external_id]
+
+    def _pages(self, channel_id: str, oldest: datetime) -> Iterator[dict]:
+        after = snowflake_from_dt(oldest) - 1  # after는 그 ID를 빼므로, oldest 시각의 메시지도 받도록 하나 앞에서 시작
+        while True:
+            page = self._api.get(f"/channels/{channel_id}/messages", after=str(after), limit=PAGE)
+            yield from page
+            if len(page) < PAGE:
+                return
+            after = max(int(m["id"]) for m in page)
+
+    @staticmethod
+    def _keep(raw: dict) -> bool:
+        return (raw.get("type") in MESSAGE_TYPES and not raw.get("webhook_id")
+                and not (raw.get("author") or {}).get("bot"))
+
+    def _body(self, raw: dict) -> str:
+        names = {u["id"]: self._remember(u).display_name for u in raw.get("mentions") or []}
+        text = MENTION.sub(lambda m: "@" + names.get(m.group(1), m.group(1)), raw.get("content") or "")
+        files = [f"[첨부] {a.get('filename', '')}" for a in raw.get("attachments") or []]
+        return "\n".join(filter(None, [text, *files]))
+
+    def _to_message(self, parent_id: str, location_id: str, raw: dict, *, thread_key: str,
+                    kind: str) -> Message:
+        self._remember(raw["author"])
+        edited = raw.get("edited_timestamp")
+        return Message(
+            platform="discord", source_id=raw["id"], channel_external_id=parent_id,
+            author_external_id=raw["author"]["id"], thread_key=thread_key, kind=kind,
+            body=self._body(raw),
+            permalink=f"https://discord.com/channels/{self._guild}/{location_id}/{raw['id']}",
+            raw=raw, created_at=dt_from_iso(raw["timestamp"]),
+            edited_at=dt_from_iso(edited) if edited else None,
+        )
+
+    @staticmethod
+    def _check_intent(kept: list[dict]) -> None:
+        if len(kept) >= INTENT_CHECK_MIN and all(not r.get("content") and not r.get("attachments")
+                                                 for r in kept):
+            raise MessageContentIntentOff(
+                "메시지 본문이 모두 비어 있습니다. Discord 개발자 포털에서 봇의 Message Content Intent를 켜세요.")
+
+    def collect(self, channel_external_id: str, oldest: datetime,
+                follow_threads: Sequence[str]) -> CollectResult:
+        kept = [r for r in self._pages(channel_external_id, oldest) if self._keep(r)]
+        self._check_intent(kept)
+        out = [self._to_message(channel_external_id, channel_external_id, r, thread_key=r["id"], kind="message")
+               for r in kept]
+        return CollectResult(messages=out)

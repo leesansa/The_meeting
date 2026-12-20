@@ -182,3 +182,37 @@ def test_bot_comments_are_skipped():
                 edited_at=NEW)
     ws.add_comment("p-1", "c-b", "u-bot", "자동 알림", at=NEW, discussion_id="d-b")
     assert all(m.kind != "comment" for m in collector(ws).collect("p-a", OLDEST, []).messages)
+
+
+# --- 최종 검토에서 나온 문제 ---
+def test_comment_list_not_found_skips_only_that_page():
+    ws = channel_ws()
+    ws.add_page("p-1", "P1", parent=("page_id", "p-a"), created_by="u-kim", created_at=NEW)
+    ws.add_page("p-2", "P2", parent=("page_id", "p-a"), created_by="u-kim", created_at=NEW)
+    ws.add_comment("p-2", "c-2", "u-lee", "남는 댓글", at=NEW, discussion_id="d-2")
+    ws.comment_errors["p-1"] = "object_not_found"  # 검색 뒤에 휴지통으로 갔거나 공유가 풀린 페이지
+    assert bodies(collector(ws).collect("p-a", OLDEST, [])) == ["[생성] P1", "[생성] P2", "남는 댓글"]
+
+
+def test_missing_comment_capability_is_a_clear_error():
+    ws = channel_ws()
+    ws.add_page("p-1", "P1", parent=("page_id", "p-a"), created_by="u-kim", created_at=NEW)
+    ws.comment_errors["p-1"] = "restricted_resource"
+    with pytest.raises(RuntimeError, match="댓글 읽기"):
+        collector(ws).collect("p-a", OLDEST, [])
+
+
+def test_channel_that_is_no_longer_top_level_is_an_error():
+    ws = channel_ws()
+    ws.add_page("p-a1", "A1", parent=("page_id", "p-a"), created_by="u-kim", created_at=OLD)
+    ws.add_page("p-x", "X", parent=("page_id", "p-a1"), created_by="u-kim", created_at=NEW)
+    # p-a1을 먼저 채널로 켰는데, 나중에 그 위의 p-a가 공유된 경우
+    with pytest.raises(RuntimeError, match="'A'"):
+        collector(ws).collect("p-a1", OLDEST, [])
+
+
+def test_channel_that_cannot_be_seen_is_an_error():
+    ws = channel_ws()
+    ws.hide("p-b")
+    with pytest.raises(RuntimeError, match="볼 수 없습니다"):
+        collector(ws).collect("p-b", OLDEST, [])

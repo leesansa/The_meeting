@@ -6,6 +6,8 @@
 from collections.abc import Iterable, Sequence
 from datetime import datetime
 
+from notion_client import APIResponseError
+
 from meeting.domain import ChannelInfo, CollectResult, Message, UserProfile
 from meeting.notion_api import NotionCaller, is_not_found
 
@@ -145,6 +147,26 @@ class NotionCollector:
                 return
             cursor = resp.get("next_cursor")
 
+    @staticmethod
+    def _name(node: Node, obj: dict) -> str:
+        return _title(obj) if node[0] == "page" else "[DB] " + _title(obj)
+
+    def _check_channel(self, channel: str) -> None:
+        """켠 채널이 아직 가장 위 개체인지 확인한다. 아니면 조용히 0건이 되지 않도록 오류로 알린다."""
+        for kind in ("page", "database"):
+            node = (kind, channel)
+            if channel in self._exclude or self._fetch(node) is None:
+                continue
+            root = self._root(node)
+            if root == node:
+                return
+            if root is not None:
+                top = self._fetch(root)
+                raise RuntimeError(
+                    f"더 위의 '{self._name(root, top)}'이(가) 공유되어 이 채널의 기록은 그쪽으로 모입니다. "
+                    "관리 화면에서 그 채널을 켜고 이 채널은 끄세요.")
+        raise RuntimeError("채널 페이지를 볼 수 없습니다(공유 해제, 삭제 또는 주간 자료 DB). 관리 화면에서 끄세요.")
+
     def list_channels(self) -> list[ChannelInfo]:
         roots: set[Node] = set()
         for page in self._search_all("page"):
@@ -158,8 +180,7 @@ class NotionCollector:
             obj = self._fetch(node)
             if obj is None or _trashed(obj):
                 continue
-            name = _title(obj) if node[0] == "page" else "[DB] " + _title(obj)
-            out.append(ChannelInfo(obj["id"], name))
+            out.append(ChannelInfo(obj["id"], self._name(node, obj)))
         return sorted(out, key=lambda c: c.name)
 
     # --- 작성자 ---
@@ -222,7 +243,15 @@ class NotionCollector:
             kw = {"block_id": page["id"], "page_size": PAGE}
             if cursor:
                 kw["start_cursor"] = cursor
-            resp = self._call(self._client.comments.list, **kw)
+            try:
+                resp = self._call(self._client.comments.list, **kw)
+            except APIResponseError as e:
+                if str(e.code) == "object_not_found":
+                    return out  # 검색 뒤에 휴지통으로 갔거나 공유가 풀린 페이지: 이 페이지만 건너뛴다
+                if str(e.code) == "restricted_resource":
+                    raise RuntimeError("Notion 수집용 연동에 '댓글 읽기' 기능이 꺼져 있습니다 "
+                                       "(docs/setup.md 13절).") from e
+                raise
             for c in resp.get("results", []):
                 author = c["created_by"]["id"]
                 if _dt(c["created_time"]) < oldest or self._is_bot(author):
@@ -240,6 +269,7 @@ class NotionCollector:
     def collect(self, channel_external_id: str, oldest: datetime,
                 follow_threads: Sequence[str]) -> CollectResult:
         channel = norm_id(channel_external_id)
+        self._check_channel(channel)
         out: list[Message] = []
         pages: dict[str, dict] = {}
         for page in self._recent_pages(oldest):

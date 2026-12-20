@@ -33,7 +33,7 @@ python -m venv .venv && .venv/bin/pip install -e .
 ```
 
 - 첫 수집은 최근 30일, 이후에는 마지막 수집 이후 + 최근 7일을 다시 훑어서 수정·삭제를 반영합니다.
-- 매일 자동 수집(새벽 3시)은 5단계에서 붙입니다. 그 전에는 cron 으로 `collect slack` 을 돌리면 됩니다.
+- 매일 자동 수집(새벽 3시)은 14절의 스케줄러가 합니다.
 
 ## 4. 권한
 
@@ -123,7 +123,7 @@ python -m venv .venv && .venv/bin/pip install -e .
 - 사내 LLM 서버에 연결할 수 없으면 아무것도 쓰지 않고 종료 코드 1로 끝납니다. 외부 API로 대신 보내지 않습니다.
 - 요약하지 못한 스레드가 있으면 자료 끝에 건수가 표시됩니다. 원문은 조회 화면에서 확인할 수 있습니다.
 - 만든 자료는 조회 화면의 **주간 자료** 메뉴(조회자 이상)에서도 볼 수 있습니다.
-- 매주 자동 실행(금요일 16:00)과 실패 알림은 5단계에서 붙입니다. 그 전에는 cron으로 `digest`를 실행하세요.
+- 매주 자동 실행(금요일 16:00)과 실패 알림은 14절의 스케줄러가 합니다.
 
 ## 11. Discord 준비 (3단계, Discord 서버 관리자)
 
@@ -153,7 +153,7 @@ python -m venv .venv && .venv/bin/pip install -e .
    ```
 
    - 관리 화면의 "Discord 채널 목록 새로고침" 버튼으로도 가져올 수 있습니다(토큰이 설정돼 있을 때만 보임).
-   - 매일 자동 수집은 5단계에서 붙입니다. 그 전에는 cron으로 `collect slack`과 함께 `collect discord`를 돌리세요.
+   - 매일 자동 수집은 14절의 스케줄러가 합니다. 토큰이 설정돼 있으면 Discord도 함께 수집합니다.
 7. 수집하는 채널에는 **"이 채널은 회의 자료용으로 수집됩니다"** 라는 안내를 고정 메시지로 남깁니다.
 
 - 공개 스레드는 함께 수집되고, 원래 메시지와 같은 스레드로 묶여 주간 자료에 들어갑니다.
@@ -197,7 +197,7 @@ Notion은 채팅이 아니라서 **페이지 댓글**과 **페이지 생성·수
    ```
 
    - 관리 화면의 "Notion 채널 목록 새로고침" 버튼으로도 가져올 수 있습니다(토큰이 설정돼 있을 때만 보임).
-   - 매일 자동 수집은 5단계에서 붙입니다. 그 전에는 cron으로 `collect notion`을 함께 돌리세요.
+   - 매일 자동 수집은 14절의 스케줄러가 합니다. 토큰이 설정돼 있으면 Notion도 함께 수집합니다.
 
 **무엇이 기록되나요**
 
@@ -218,3 +218,83 @@ Notion은 채팅이 아니라서 **페이지 댓글**과 **페이지 생성·수
 - "더 위의 '…'이(가) 공유되어…": 켜 둔 채널의 상위 페이지가 나중에 연동에 공유된 경우입니다. 채널 목록을 새로고침해 그 상위 채널을 켜고, 이 채널은 끄세요.
 - "채널 페이지를 볼 수 없습니다": 채널 페이지의 공유가 풀렸거나 삭제됐습니다.
 - "'댓글 읽기' 기능이 꺼져 있습니다": 1번의 연동 기능 설정을 확인하세요.
+
+---
+
+# 5단계: 운영 배포와 자동 실행
+
+## 14. 운영 배포와 자동 실행
+
+사내 서버(또는 사내 클라우드 VM) 1대에 `mysql`, `webapp`(조회 화면), `scheduler`(자동 실행) 컨테이너를 띄웁니다. 사내 LLM(vLLM)은 7절대로 GPU 서버에 따로 둡니다.
+
+**준비물**: Docker와 Docker Compose, 이 저장소, `.env`(1~13절의 토큰과 설정), `.streamlit/secrets.toml`(1절 로그인 설정)
+
+1. `.env`에 DB 비밀번호 두 개를 넣습니다. 저장소에는 올리지 마세요.
+
+   ```
+   MYSQL_ROOT_PASSWORD=<관리자 비밀번호>
+   MYSQL_APP_PASSWORD=<앱 비밀번호>
+   ```
+
+   `MEETING_DATABASE_URL`은 Compose가 `mysql` 컨테이너 주소로 덮어씁니다.
+2. 실패 알림을 받을 **Slack 운영 채널**을 만들고(비공개도 됩니다) 봇을 `/invite @앱이름`으로 초대합니다.
+   - Slack 앱의 **OAuth & Permissions → Bot Token Scopes**에 `chat:write`를 추가하고 **Reinstall to Workspace**를 누릅니다.
+   - `.env`에 채널 ID(채널 정보 맨 아래, C로 시작)를 넣습니다: `MEETING_OPS_SLACK_CHANNEL=<채널 ID>`
+   - 비워 두면 알림은 `scheduler` 컨테이너 로그에만 남습니다.
+3. 이미지를 만들고 DB 스키마를 올린 뒤 실행합니다.
+
+   ```bash
+   docker compose -f compose.prod.yml build
+   docker compose -f compose.prod.yml up -d mysql
+   docker compose -f compose.prod.yml --profile tools run --rm migrate
+   docker compose -f compose.prod.yml up -d webapp scheduler
+   ```
+
+   - 조회 화면 컨테이너는 서버 자신(`127.0.0.1:8501`)에만 열립니다. 사내 리버스 프록시(nginx 등)에 **HTTPS** 주소(예: `https://meeting.<사내 도메인>`)를 만들어 `http://127.0.0.1:8501`로 넘기세요. Streamlit은 웹소켓을 쓰므로 프록시에서 웹소켓 업그레이드를 허용해야 합니다.
+   - 1절의 Redirect URL과 `.streamlit/secrets.toml`의 `redirect_uri`도 이 HTTPS 주소 + `/oauth2callback`으로 맞춥니다. Slack 로그인은 HTTPS 주소를 요구하고, 검색 결과와 로그인 쿠키가 사내망에서 암호화 없이 오가지 않게 하기 위해서입니다.
+   - `.streamlit/secrets.toml`이 서버에 없으면 Docker가 같은 이름의 빈 폴더를 만들어 로그인이 깨집니다. 먼저 파일을 만든 뒤 실행하세요.
+   - DB 비밀번호에는 영문과 숫자만 쓰세요. `@ / # :` 같은 기호는 DB 접속 주소를 깨뜨립니다.
+   - MySQL 포트는 밖으로 열지 않습니다.
+4. 처음 한 번은 직접 돌려서 확인합니다.
+
+   ```bash
+   docker compose -f compose.prod.yml exec scheduler python -m meeting daily    # 수집 + 보관 기간 정리
+   docker compose -f compose.prod.yml logs -f scheduler                         # "스케줄러 시작: ..." 확인
+   ```
+
+**자동으로 하는 일** (한국 시간 기준, 서버 시간대와 상관없음)
+
+| 작업 | 기본 일정 | 하는 일 |
+|---|---|---|
+| 매일 작업 | 03:00 (`MEETING_SCHEDULE_COLLECT_CRON`) | 토큰이 설정된 플랫폼을 Slack → Discord → Notion 순서로 수집하고, 보관 기간이 지난 메시지를 지웁니다 |
+| 주간 작업 | 금요일 16:00 (`MEETING_SCHEDULE_DIGEST_CRON`) | 이번 주 자료를 만들어 Notion에 게시합니다 |
+
+- 일정은 cron 형식(`분 시 일 월 요일`)으로 바꿀 수 있습니다. 요일은 숫자 대신 `mon`~`sun` 이름으로 씁니다(숫자는 거부됩니다). 예: 월요일 오전 회의라면 `MEETING_SCHEDULE_DIGEST_CRON=0 8 * * mon`. 이때는 월요일 0시부터 8시까지의 대화만 들어가므로 지난주 자료는 `digest --week <지난주 월요일>`로 만드세요.
+- 사내 LLM 서버가 꺼져 있으면 자료를 미루고 60분마다 같은 주로 다시 시도합니다(최대 3번, `MEETING_DIGEST_RETRY_MINUTES`, `MEETING_DIGEST_MAX_RETRIES`). 모두 실패하면 운영 채널로 알립니다. 외부 API로 대신 보내지 않습니다.
+- 알림에는 플랫폼, 채널 이름, 오류, 건수만 들어갑니다. 대화 내용은 넣지 않습니다.
+- 스케줄러 컨테이너는 **1개만** 띄웁니다. 2개를 띄우면 같은 작업이 두 번 돕니다.
+
+**보관 기간**
+
+- 원본 메시지는 365일(`MEETING_RETENTION_DAYS`, 최소 31) 뒤 매일 작업에서 지웁니다. 주간 자료와 조회 기록은 지우지 않습니다.
+- 메시지가 지워져도 사람과 계정 정보(이름, 이메일, 계정 연결)는 남습니다.
+
+**잘 돌고 있는지 확인하기**
+
+- 관리 화면 맨 아래 **자동 실행 기록**에 매일 작업과 주간 작업의 결과가 남습니다.
+- 아래 경우에는 같은 곳에 경고가 뜹니다. 스케줄러가 멈추면 알림을 보낼 주체가 없으므로, 이 경고가 유일한 신호입니다.
+  - 매일 수집이 26시간 넘게 성공하지 않음
+  - 주간 작업이 8일 넘게 실행되지 않음
+  - 6시간 넘게 끝나지 않은 작업이 있음
+- 스케줄러가 꺼져 있던 동안 놓친 실행은 따라잡지 않습니다. 다시 켠 뒤 `daily`나 `digest` 명령으로 직접 돌리세요.
+- **2주 연속 자동 실행 확인(5단계 완료 기준)**: 운영 시작 후 2주 동안 손대지 않고, 자동 실행 기록에 매일 작업이 14번(`ok` 또는 `warning`), 금요일 주간 작업이 2번 남았는지 봅니다. `warning`이면 운영 채널 알림에 어느 채널이 왜 실패했는지 나옵니다.
+
+**백업**
+
+- 이 시스템은 백업을 만들지 않습니다. 사내 정책에 맞춰 `mysql-data` 볼륨이나 `mysqldump` 결과를 백업하세요.
+
+  ```bash
+  docker compose -f compose.prod.yml exec mysql sh -c 'mysqldump -uroot -p"$MYSQL_ROOT_PASSWORD" --single-transaction meeting' > meeting-$(date +%F).sql
+  ```
+
+  덤프 파일에는 사내 대화가 들어 있으니 접근을 제한하고, 보관 기간 정책을 함께 지키세요.

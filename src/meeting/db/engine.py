@@ -16,7 +16,8 @@ def make_engine(url: str) -> Engine:
         u = u.update_query_dict({"charset": REQUIRED_CHARSET})
     elif charset != REQUIRED_CHARSET:
         raise ValueError(f"charset must be {REQUIRED_CHARSET}, got {charset!r}")
-    return create_engine(u, pool_pre_ping=True)
+    # hide_parameters: DB 오류 문장에 메시지 본문(SQL 파라미터)이 실려 알림·로그로 새지 않게 한다
+    return create_engine(u, pool_pre_ping=True, hide_parameters=True)
 
 
 def session_factory(engine: Engine) -> sessionmaker[Session]:

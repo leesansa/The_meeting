@@ -1,0 +1,9 @@
+[browser]
+# 사내 시스템: Streamlit 사용 통계를 외부로 보내지 않는다
+gatherUsageStats = false
+
+[client]
+toolbarMode = "viewer"
+
+[server]
+headless = true

@@ -1,0 +1,2 @@
+[{"ok": true, "channels": [{"id": "C1", "name": "dev"}], "response_metadata": {"next_cursor": "p2"}},
+ {"ok": true, "channels": [{"id": "C2", "name": "general"}], "response_metadata": {"next_cursor": ""}}]

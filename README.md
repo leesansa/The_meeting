@@ -1,1 +1,15 @@
 # The_meeting
+
+Slack · Notion · Discord 대화를 모아 **매주 회의 자료를 자동으로 만들고**, **누가 언제 무슨 말을 했는지** 찾아보는 사내 시스템입니다.
+
+- 설계: [docs/superpowers/specs/2026-12-20-meeting-pipeline-design.md](docs/superpowers/specs/2026-12-20-meeting-pipeline-design.md)
+- 1단계 구현 계획: [docs/superpowers/plans/2026-12-20-stage1-slack-lookup.md](docs/superpowers/plans/2026-12-20-stage1-slack-lookup.md)
+- 설치·운영 안내: [docs/setup.md](docs/setup.md)
+
+## 현재 상태 (1단계)
+
+- Slack 공개 채널 증분 수집 → MySQL (utf8mb4, ngram 한국어 검색)
+- Slack 로그인 + 권한(조회자/관리자) + 조회 기록
+- Streamlit 조회 화면(사람·기간·플랫폼·채널·키워드, CSV) / 관리 화면(채널 켜기, 권한, 미확인 사용자, 조회 기록)
+
+다음 단계: 주간 회의 자료(사내 LLM) → Discord → Notion → 운영 자동화.

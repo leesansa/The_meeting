@@ -8,7 +8,7 @@ import streamlit as st
 from sqlalchemy import select
 from sqlalchemy.orm import Session
 
-from meeting.auth import Role, apply_role_change, log_access
+from meeting.auth import Role, apply_role_change, log_access, role_list
 from meeting.channels import apply_channel_toggle, sync_channels
 from meeting.identity import apply_identity_link, link_candidates
 from meeting.job_runs import DAILY, DIGEST, job_health_warnings, recent_runs
@@ -40,9 +40,9 @@ def rows_to_csv(rows: list[MessageRow]) -> bytes:
 
 
 def default_period(now: datetime) -> tuple[date, date]:
-    """기본 조회 기간: 한국 날짜 기준 최근 7일 (서버 시간대와 무관)."""
+    """기본 조회 기간: 한국 날짜 기준 오늘 포함 7일 (서버 시간대와 무관)."""
     today = now.astimezone(KST).date()
-    return today - timedelta(days=7), today
+    return today - timedelta(days=6), today
 
 
 def resolve_period(value, now: datetime) -> tuple[date, date]:
@@ -162,8 +162,13 @@ def admin_view(session: Session, admin: tuple[int, Role], collector_factories: d
         if not ok:
             st.session_state["_admin_notice"] = "다른 관리자가 먼저 바꿔서 적용하지 않았습니다. 최신 상태로 다시 표시합니다."
 
-    for p in session.execute(select(people.c.id, people.c.name, people.c.email, people.c.role)
-                             .order_by(people.c.name)).all():
+    query = st.text_input("이름 또는 이메일로 찾기", key="role-query")
+    found = role_list(session, query)
+    if not query.strip():
+        st.caption("권한이 있는 사람만 보입니다. 새로 권한을 주려면 이름이나 이메일로 찾으세요.")
+    elif not found:
+        st.caption("찾는 사람이 없습니다. 한 번 이상 로그인했거나 Slack에서 수집된 사람만 나옵니다.")
+    for p in found:
         current = Role(p.role)
         key = f"role-{p.id}-{current.value}"
         st.selectbox(f"{p.name} ({p.email})", list(Role), index=list(Role).index(current),

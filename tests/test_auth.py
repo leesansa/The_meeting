@@ -1,0 +1,78 @@
+import pytest
+from sqlalchemy import insert, select, update
+
+from meeting.auth import Role, can_view, log_access, login_email, resolve_role, set_role
+from meeting.config import Settings
+from meeting.db.tables import access_log, people
+
+
+@pytest.fixture
+def kim_viewer(session):
+    session.execute(insert(people).values(email="kim@x.com", name="김민수", role="viewer"))
+    return resolve_role(session, "kim@x.com", frozenset())
+
+
+@pytest.fixture
+def boss_admin(session):
+    return resolve_role(session, "boss@x.com", frozenset({"boss@x.com"}))
+
+
+def test_unknown_email_has_no_access(session):
+    assert resolve_role(session, "nobody@x.com", frozenset())[1] is Role.NONE
+    assert resolve_role(session, None, frozenset())[1] is Role.NONE
+
+
+def test_admin_bootstrap_from_settings_case_insensitive(session):
+    pid, role = resolve_role(session, "boss@x.com", frozenset({"Boss@X.com"}))
+    assert role is Role.ADMIN and pid is not None
+
+
+def test_page_permissions():
+    assert not can_view(Role.NONE, "search")
+    assert can_view(Role.VIEWER, "search") and not can_view(Role.VIEWER, "admin")
+    assert can_view(Role.ADMIN, "admin")
+
+
+def test_dev_login_ignored_in_prod():
+    s = Settings(database_url="x", env="prod", dev_login_email="dev@x.com")
+    assert login_email("Real@X.com", s) == "real@x.com"
+    assert login_email(None, s) is None
+    assert login_email(None, s.model_copy(update={"env": "dev"})) == "dev@x.com"
+
+
+def test_only_admin_can_set_role_and_it_is_logged(session, kim_viewer, boss_admin):
+    with pytest.raises(PermissionError):
+        set_role(session, kim_viewer, boss_admin[0], Role.NONE)
+    set_role(session, boss_admin, kim_viewer[0], Role.NONE)
+    assert resolve_role(session, "kim@x.com", frozenset())[1] is Role.NONE
+    assert session.scalar(select(access_log.c.action)) == "set_role"
+
+
+def test_inactive_person_has_no_access(session, kim_viewer):
+    session.execute(update(people).values(is_active=False))
+    assert resolve_role(session, "kim@x.com", frozenset())[1] is Role.NONE
+
+
+def test_log_access_stores_korean_params(session, kim_viewer):
+    log_access(session, kim_viewer[0], "search", {"keyword": "결제"})
+    assert session.scalar(select(access_log.c.params)) == {"keyword": "결제"}
+
+
+def test_oidc_login_requires_company_workspace_and_verified_email():
+    from meeting.auth import oidc_identity_ok
+    ok = {"email": "kim@x.com", "email_verified": True, "https://slack.com/team_id": "T1"}
+    assert oidc_identity_ok(ok, "T1")
+    assert not oidc_identity_ok({**ok, "https://slack.com/team_id": "T9"}, "T1")
+    assert not oidc_identity_ok({**ok, "email_verified": False}, "T1")
+    assert not oidc_identity_ok(ok, "")  # 회사 워크스페이스 ID가 설정되지 않으면 거부
+
+
+def test_stale_role_change_is_not_applied(session, kim_viewer, boss_admin):
+    from meeting.auth import apply_role_change
+    # 다른 관리자가 이미 김민수의 권한을 회수함
+    set_role(session, boss_admin, kim_viewer[0], Role.NONE)
+    # 오래된 화면(김민수=viewer로 보던 화면)에서 온 변경은 적용되지 않는다
+    assert apply_role_change(session, boss_admin, kim_viewer[0], Role.VIEWER, Role.ADMIN) is False
+    assert resolve_role(session, "kim@x.com", frozenset())[1] is Role.NONE
+    assert apply_role_change(session, boss_admin, kim_viewer[0], Role.NONE, Role.VIEWER) is True
+    assert resolve_role(session, "kim@x.com", frozenset())[1] is Role.VIEWER

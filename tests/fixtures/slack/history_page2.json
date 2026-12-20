@@ -1,0 +1,5 @@
+{"ok": true, "messages": [
+  {"type": "message", "user": "U1", "text": "<@U2> 시안 확인 부탁드려요", "ts": "1765000300.000400"},
+  {"type": "message", "subtype": "thread_broadcast", "user": "U2", "text": "회의록 올렸습니다", "ts": "1765000400.000500", "thread_ts": "1764999000.000000"},
+  {"type": "message", "subtype": "file_share", "user": "U2", "text": "디자인 파일", "ts": "1765000500.000600"}
+], "has_more": false, "response_metadata": {"next_cursor": ""}}

@@ -1,0 +1,5 @@
+{"ok": true, "messages": [
+  {"type": "message", "user": "U1", "text": "결제 모듈 배포 일정 공유합니다", "ts": "1765000000.000100", "thread_ts": "1765000000.000100", "reply_count": 2},
+  {"type": "message", "user": "U2", "text": "확인했습니다", "ts": "1765000100.000200", "thread_ts": "1765000000.000100", "parent_user_id": "U1"},
+  {"type": "message", "user": "U1", "text": "감사합니다", "ts": "1765000150.000250", "thread_ts": "1765000000.000100", "parent_user_id": "U1"}
+], "has_more": false, "response_metadata": {"next_cursor": ""}}

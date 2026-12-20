@@ -1,0 +1,5 @@
+{"ok": true, "messages": [
+  {"type": "message", "user": "U1", "text": "오래된 스레드", "ts": "1764000000.000900", "thread_ts": "1764000000.000900", "reply_count": 2},
+  {"type": "message", "user": "U2", "text": "오래된 답글", "ts": "1764000100.000000", "thread_ts": "1764000000.000900"},
+  {"type": "message", "user": "U2", "text": "최근 답글", "ts": "1765000600.000000", "thread_ts": "1764000000.000900"}
+], "has_more": false, "response_metadata": {"next_cursor": ""}}

@@ -59,7 +59,7 @@ def recent_thread_keys(session: Session, channel_id: int, since: datetime) -> li
     rows = session.execute(
         select(messages.c.thread_key).distinct().where(
             messages.c.channel_id == channel_id,
-            messages.c.kind == "reply",
+            messages.c.kind.in_(("reply", "comment")),  # Notion 댓글 페이지도 다시 확인
             messages.c.created_at >= to_utc_naive(since),
         )
     )

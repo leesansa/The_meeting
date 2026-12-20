@@ -143,3 +143,42 @@ def test_search_results_shared_between_channel_collects():
     once = ws.count("search")
     c.collect("p-b", OLDEST, [])
     assert ws.count("search") == once
+
+
+# --- Task 3: 댓글 ---
+def test_comments_on_recent_pages_with_author_and_discussion_link():
+    ws = channel_ws()
+    ws.add_page("p-1", "P1", parent=("page_id", "p-a"), created_by="u-kim", created_at=NEW)
+    ws.add_comment("p-1", "c-new", "u-lee", "수요일|에 배포", at=NEW + timedelta(hours=1), discussion_id="d-1-x")
+    ws.add_comment("p-1", "c-old", "u-lee", "예전", at=OLD, discussion_id="d-0")
+    r = collector(ws).collect("p-a", OLDEST, [])
+    comments = [m for m in r.messages if m.kind == "comment"]
+    assert [m.body for m in comments] == ["수요일에 배포"]
+    c = comments[0]
+    assert c.source_id == "c-new" and c.thread_key == "p-1" and c.author_external_id == "u-lee"
+    assert c.permalink == ws.pages["p-1"]["url"] + "?d=d1x" and c.channel_external_id == "p-a"
+    assert r.scanned_threads == set()
+
+
+def test_follow_threads_recheck_comments_on_old_pages():
+    ws = channel_ws()
+    ws.add_page("p-3", "P3", parent=("page_id", "p-a"), created_by="u-kim", created_at=OLD)
+    ws.add_comment("p-3", "c-1", "u-kim", "새 의견", at=NEW, discussion_id="d-3")
+    r = collector(ws).collect("p-a", OLDEST, ["p-3"])
+    assert [m.body for m in r.messages] == ["새 의견"]
+
+
+def test_follow_thread_of_other_channel_is_ignored():
+    ws = channel_ws()
+    ws.add_page("p-x", "X", parent=("page_id", "p-b"), created_by="u-kim", created_at=OLD)
+    ws.add_comment("p-x", "c-x", "u-kim", "남의 채널", at=NEW, discussion_id="d-x")
+    collector(ws).collect("p-a", OLDEST, ["p-x"])
+    assert ("comments.list", {"block_id": "p-x"}) not in ws.calls
+
+
+def test_bot_comments_are_skipped():
+    ws = channel_ws()
+    ws.add_page("p-1", "P1", parent=("page_id", "p-a"), created_by="u-kim", created_at=OLD,
+                edited_at=NEW)
+    ws.add_comment("p-1", "c-b", "u-bot", "자동 알림", at=NEW, discussion_id="d-b")
+    assert all(m.kind != "comment" for m in collector(ws).collect("p-a", OLDEST, []).messages)

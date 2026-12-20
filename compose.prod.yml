@@ -36,7 +36,8 @@ services:
     <<: *app
     command: ["streamlit", "run", "src/meeting/webapp/app.py", "--server.port", "8501", "--server.address", "0.0.0.0"]
     ports:
-      - "8501:8501"
+      # 서버 자신에게만 연다. 직원은 사내 HTTPS 리버스 프록시를 거쳐 접속한다 (docs/setup.md 14절).
+      - "127.0.0.1:8501:8501"
     volumes:
       - ./.streamlit/secrets.toml:/app/.streamlit/secrets.toml:ro
     healthcheck:

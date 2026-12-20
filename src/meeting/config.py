@@ -1,7 +1,7 @@
 from functools import lru_cache
 from typing import Literal
 
-from pydantic import Field
+from pydantic import Field, field_validator
 from pydantic_settings import BaseSettings, SettingsConfigDict
 
 
@@ -41,6 +41,20 @@ class Settings(BaseSettings):
     ops_slack_channel: str = ""  # 실패 알림을 보낼 Slack 채널 ID (비우면 로그에만 남김)
     digest_retry_minutes: int = 60
     digest_max_retries: int = 3
+
+    @field_validator("schedule_collect_cron", "schedule_digest_cron")
+    @classmethod
+    def _check_cron(cls, v: str) -> str:
+        from apscheduler.triggers.cron import CronTrigger
+        fields = v.split()
+        # APScheduler는 숫자 요일을 0=월요일로 읽어 일반 cron(0=일요일)과 하루 어긋난다.
+        if len(fields) == 5 and any(ch.isdigit() for ch in fields[4]):
+            raise ValueError(f"요일은 숫자 대신 mon, tue, wed, thu, fri, sat, sun 이름으로 쓰세요: {v!r}")
+        try:
+            CronTrigger.from_crontab(v)
+        except ValueError as e:
+            raise ValueError(f"cron 형식(분 시 일 월 요일)이 아닙니다: {v!r} ({e})") from e
+        return v
 
     @property
     def llm_allowed_domain_list(self) -> tuple[str, ...]:

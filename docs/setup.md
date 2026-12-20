@@ -250,7 +250,10 @@ Notion은 채팅이 아니라서 **페이지 댓글**과 **페이지 생성·수
    docker compose -f compose.prod.yml up -d webapp scheduler
    ```
 
-   - 조회 화면은 `http://<서버>:8501` 입니다. 1절의 Redirect URL도 이 주소로 맞춥니다.
+   - 조회 화면 컨테이너는 서버 자신(`127.0.0.1:8501`)에만 열립니다. 사내 리버스 프록시(nginx 등)에 **HTTPS** 주소(예: `https://meeting.<사내 도메인>`)를 만들어 `http://127.0.0.1:8501`로 넘기세요. Streamlit은 웹소켓을 쓰므로 프록시에서 웹소켓 업그레이드를 허용해야 합니다.
+   - 1절의 Redirect URL과 `.streamlit/secrets.toml`의 `redirect_uri`도 이 HTTPS 주소 + `/oauth2callback`으로 맞춥니다. Slack 로그인은 HTTPS 주소를 요구하고, 검색 결과와 로그인 쿠키가 사내망에서 암호화 없이 오가지 않게 하기 위해서입니다.
+   - `.streamlit/secrets.toml`이 서버에 없으면 Docker가 같은 이름의 빈 폴더를 만들어 로그인이 깨집니다. 먼저 파일을 만든 뒤 실행하세요.
+   - DB 비밀번호에는 영문과 숫자만 쓰세요. `@ / # :` 같은 기호는 DB 접속 주소를 깨뜨립니다.
    - MySQL 포트는 밖으로 열지 않습니다.
 4. 처음 한 번은 직접 돌려서 확인합니다.
 
@@ -266,7 +269,7 @@ Notion은 채팅이 아니라서 **페이지 댓글**과 **페이지 생성·수
 | 매일 작업 | 03:00 (`MEETING_SCHEDULE_COLLECT_CRON`) | 토큰이 설정된 플랫폼을 Slack → Discord → Notion 순서로 수집하고, 보관 기간이 지난 메시지를 지웁니다 |
 | 주간 작업 | 금요일 16:00 (`MEETING_SCHEDULE_DIGEST_CRON`) | 이번 주 자료를 만들어 Notion에 게시합니다 |
 
-- 일정은 cron 형식(`분 시 일 월 요일`)으로 바꿀 수 있습니다. 예: 월요일 오전 회의라면 `MEETING_SCHEDULE_DIGEST_CRON=0 8 * * mon`. 이때는 월요일 0시부터 8시까지의 대화만 들어가므로 지난주 자료는 `digest --week <지난주 월요일>`로 만드세요.
+- 일정은 cron 형식(`분 시 일 월 요일`)으로 바꿀 수 있습니다. 요일은 숫자 대신 `mon`~`sun` 이름으로 씁니다(숫자는 거부됩니다). 예: 월요일 오전 회의라면 `MEETING_SCHEDULE_DIGEST_CRON=0 8 * * mon`. 이때는 월요일 0시부터 8시까지의 대화만 들어가므로 지난주 자료는 `digest --week <지난주 월요일>`로 만드세요.
 - 사내 LLM 서버가 꺼져 있으면 자료를 미루고 60분마다 같은 주로 다시 시도합니다(최대 3번, `MEETING_DIGEST_RETRY_MINUTES`, `MEETING_DIGEST_MAX_RETRIES`). 모두 실패하면 운영 채널로 알립니다. 외부 API로 대신 보내지 않습니다.
 - 알림에는 플랫폼, 채널 이름, 오류, 건수만 들어갑니다. 대화 내용은 넣지 않습니다.
 - 스케줄러 컨테이너는 **1개만** 띄웁니다. 2개를 띄우면 같은 작업이 두 번 돕니다.

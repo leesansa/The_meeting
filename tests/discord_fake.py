@@ -23,6 +23,7 @@ class FakeDiscord:
         self.users: dict[str, dict] = {}
         self.requests: list[httpx.Request] = []
         self._rate_limited = 0
+        self.message_content_intent = True
         self._retry_after = 0.5
 
     # --- 데이터 준비 ---
@@ -35,7 +36,8 @@ class FakeDiscord:
 
     def add_message(self, channel_id: str, mid: str, author: dict, content: str, *, at: datetime,
                     type: int = 0, webhook: bool = False, mentions=(), attachments=(),
-                    thread: dict | None = None, edited_at: datetime | None = None) -> dict:
+                    thread: dict | None = None, edited_at: datetime | None = None,
+                    extra: dict | None = None) -> dict:
         m = {"id": mid, "channel_id": channel_id, "type": type, "author": author, "content": content,
              "timestamp": at.isoformat(), "edited_timestamp": edited_at.isoformat() if edited_at else None,
              "mentions": list(mentions), "attachments": [{"id": f"a{i}", "filename": f}
@@ -44,6 +46,8 @@ class FakeDiscord:
             m["webhook_id"] = "W1"
         if thread:
             m["thread"] = thread
+        if extra:
+            m.update(extra)
         self.msgs.setdefault(channel_id, []).append(m)
         self.users.setdefault(author["id"], author)
         return m
@@ -51,9 +55,13 @@ class FakeDiscord:
     def delete_message(self, channel_id: str, mid: str) -> None:
         self.msgs[channel_id] = [m for m in self.msgs[channel_id] if m["id"] != mid]
 
+    def make_private(self, cid: str) -> None:
+        self.channels[cid]["permission_overwrites"][0]["deny"] = str(VIEW_CHANNEL)
+
     def add_thread(self, tid: str, parent_id: str, *, private: bool = False, archived: bool = False,
-                   archive_at: datetime | None = None) -> None:
-        self.threads[tid] = {"id": tid, "parent_id": parent_id, "type": 12 if private else 11,
+                   archive_at: datetime | None = None, type: int | None = None) -> None:
+        self.threads[tid] = {"id": tid, "parent_id": parent_id,
+                             "type": type if type is not None else (12 if private else 11),
                              "guild_id": self.guild_id,
                              "thread_metadata": {"archived": archived,
                                                  "archive_timestamp": archive_at.isoformat() if archive_at else None}}
@@ -98,12 +106,17 @@ class FakeDiscord:
             cid = m.group(1)
             before = q.get("before")
             limit = int(q.get("limit", 50))
-            items = sorted((t for t in self.threads.values() if t["parent_id"] == cid and t["type"] == 11
+            items = sorted((t for t in self.threads.values() if t["parent_id"] == cid and t["type"] in (10, 11)
                             and t["thread_metadata"]["archived"]),
                            key=lambda t: t["thread_metadata"]["archive_timestamp"], reverse=True)
             if before:
                 items = [t for t in items if t["thread_metadata"]["archive_timestamp"] < before]
             return self._json({"threads": items[:limit], "has_more": len(items) > limit})
+        if path == "/applications/@me":
+            return self._json({"id": "APP", "flags": (1 << 19) if self.message_content_intent else 0})
+        if m := re.fullmatch(r"/channels/(\w+)", path):
+            ch = self.channels.get(m.group(1)) or self.threads.get(m.group(1))
+            return self._json(ch) if ch else self._json({"message": "Unknown Channel", "code": 10003}, 404)
         if m := re.fullmatch(r"/channels/(\w+)/messages", path):
             cid = m.group(1)
             if cid in self.forbidden:

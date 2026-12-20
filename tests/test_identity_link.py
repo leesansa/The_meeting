@@ -104,3 +104,13 @@ def test_linked_discord_messages_appear_under_person_filter(sessions, world):
         rows = search_messages(s, person_id=world["kim"], start=date(2026, 12, 14), end=date(2026, 12, 21))
     assert {r.platform for r in rows} == {"slack", "discord"} and len(rows) == 3
     assert {r.author_name for r in rows} == {"김민수"}
+
+
+def test_manually_linked_slack_account_stays_listed_for_unlinking(sessions, world):
+    admin = (world["admin"], Role.ADMIN)
+    with sessions.begin() as s:
+        slack = ident(s, "slack", "U7", "이메일 없음")
+        apply_identity_link(s, admin, slack, expected_person_id=None, person_id=world["kim"])
+    with sessions() as s:
+        listed = {c.identity_id: c.person_id for c in link_candidates(s)}
+    assert listed.get(slack) == world["kim"]

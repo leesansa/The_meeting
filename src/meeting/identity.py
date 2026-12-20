@@ -1,12 +1,12 @@
 """플랫폼 계정을 사내 인물(이메일 기준)에 연결한다 (설계 5.2)."""
 from dataclasses import dataclass
 
-from sqlalchemy import func, or_, select, update
+from sqlalchemy import exists, func, or_, select, update
 from sqlalchemy.dialects.mysql import insert
 from sqlalchemy.orm import Session
 
 from meeting.auth import Role, log_access
-from meeting.db.tables import identities, messages, people
+from meeting.db.tables import access_log, identities, messages, people
 from meeting.domain import Platform, UserProfile
 
 
@@ -50,14 +50,19 @@ class LinkCandidate:
 
 
 def link_candidates(session: Session) -> list[LinkCandidate]:
-    """Discord 계정 전부와, 다른 플랫폼에서 사람과 연결되지 않은 계정. 미연결 먼저, 그다음 발언 수 많은 순."""
+    """Discord 계정 전부, 사람과 연결되지 않은 계정, 관리자가 직접 연결한 계정(되돌릴 수 있게).
+    미연결 먼저, 그다음 발언 수 많은 순."""
     count = (select(func.count()).select_from(messages)
              .where(messages.c.identity_id == identities.c.id, messages.c.deleted.is_(False))
              .correlate(identities).scalar_subquery())
+    manual = exists().where(
+        access_log.c.action == "link_identity",
+        func.json_extract(access_log.c.params, "$.identity_id") == identities.c.id,
+    ).correlate(identities)
     rows = session.execute(
         select(identities.c.id, identities.c.platform, identities.c.external_id,
                identities.c.display_name, identities.c.person_id, count.label("n"))
-        .where(or_(identities.c.platform == "discord", identities.c.person_id.is_(None)))
+        .where(or_(identities.c.platform == "discord", identities.c.person_id.is_(None), manual))
         .order_by(identities.c.person_id.is_not(None), count.desc(), identities.c.id)
     ).all()
     return [LinkCandidate(*r) for r in rows]

@@ -4,20 +4,17 @@ from datetime import date
 
 from notion_client import APIResponseError
 
+from meeting.notion_api import NotionCaller
+
 TITLE_PROPERTY = "이름"
 WEEK_PROPERTY = "주 시작"
 BATCH = 100
-RETRY_CODES = {"rate_limited", "internal_server_error", "service_unavailable", "gateway_timeout"}
-RETRY_WAITS = (1, 2, 4)
-
 
 class NotionPublisher:
     def __init__(self, client, database_id: str, sleep=time.sleep, min_interval_s: float = 0.35):
         self._client = client
         self._db = database_id
-        self._sleep = sleep
-        self._min_interval = min_interval_s
-        self._last_call = 0.0
+        self._caller = NotionCaller(sleep=sleep, min_interval_s=min_interval_s)
 
     @classmethod
     def from_settings(cls, s) -> "NotionPublisher":
@@ -25,19 +22,7 @@ class NotionPublisher:
         return cls(Client(auth=s.notion_token), s.notion_digest_database_id)
 
     def _call(self, fn, **kwargs):
-        """초당 약 3건 제한을 지키고, 일시 오류는 1·2·4초 기다리며 최대 3번 다시 시도한다."""
-        for attempt in range(len(RETRY_WAITS) + 1):
-            wait = self._min_interval - (time.monotonic() - self._last_call)
-            if wait > 0:
-                self._sleep(wait)
-            self._last_call = time.monotonic()
-            try:
-                return fn(**kwargs)
-            except APIResponseError as e:
-                retryable = str(e.code) in RETRY_CODES or (e.status or 0) >= 500
-                if not retryable or attempt == len(RETRY_WAITS):
-                    raise
-                self._sleep(RETRY_WAITS[attempt])
+        return self._caller.call(fn, **kwargs)
 
     @staticmethod
     def _properties(title: str, week_start: date) -> dict:

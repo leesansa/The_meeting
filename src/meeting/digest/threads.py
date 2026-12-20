@@ -70,9 +70,13 @@ def load_threads(session: Session, start_utc: datetime, end_utc: datetime) -> li
     return threads
 
 
+MAX_AUTHOR = 40
+
+
 def _line(m: ThreadMessage) -> str:
     body = " ".join(m.body.split("\n"))
-    return f"[{m.ref}] {m.author} ({m.at_kst:%m-%d %H:%M}): {body}"
+    author = m.author if len(m.author) <= MAX_AUTHOR else m.author[:MAX_AUTHOR] + "…"
+    return f"[{m.ref}] {author} ({m.at_kst:%m-%d %H:%M}): {body}"
 
 
 def thread_text(thread: Thread) -> str:

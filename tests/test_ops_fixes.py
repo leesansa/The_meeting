@@ -36,7 +36,7 @@ def _job(sched, job_id):
 def test_digest_exception_alerts_and_schedules_retry():
     alerts = []
 
-    def boom(week, attempt):
+    def boom(week, attempt, as_of):
         raise ValueError("MEETING_LLM_BASE_URL 오류")
 
     sched = _sched(boom, alerts)
@@ -48,14 +48,14 @@ def test_digest_exception_alerts_and_schedules_retry():
 def test_digest_exception_on_last_retry_alerts_failed():
     alerts = []
 
-    def boom(week, attempt):
+    def boom(week, attempt, as_of):
         raise ValueError("DB down")
 
     sched = _sched(boom, alerts)
     _job(sched, "digest").func()  # 예약된 재시도 함수를 마지막 시도 번호로 직접 부른다
     retry = _job(sched, "digest-retry")
     sched.remove_job("digest-retry")
-    retry.func(date(2026, 12, 14), 4)
+    retry.func(date(2026, 12, 14), 4, retry.args[2])
     assert "실패" in alerts[-1] and _job(sched, "digest-retry") is None
 
 
@@ -65,7 +65,7 @@ def test_daily_exception_alerts():
     def boom():
         raise RuntimeError("DB connection refused")
 
-    sched = _sched(lambda w, a: JobOutcome("ok", ""), alerts, run_daily=boom)
+    sched = _sched(lambda w, a, t: JobOutcome("ok", ""), alerts, run_daily=boom)
     _job(sched, "daily").func()
     assert len(alerts) == 1 and "DB connection refused" in alerts[0]
 

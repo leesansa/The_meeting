@@ -5,7 +5,7 @@ from tests.fakes import notion_error
 
 
 def _iso(dt: datetime) -> str:
-    return dt.isoformat().replace("+00:00", "Z")
+    return dt.isoformat(timespec="milliseconds").replace("+00:00", "Z")  # 실제 API처럼 밀리초 포함
 
 
 class _NS:
@@ -21,7 +21,8 @@ class FakeWorkspace:
         self.users_: dict[str, dict] = {}
         self.comments_: dict[str, list[dict]] = {}
         self.hidden: set[str] = set()
-        self.comment_errors: dict[str, str] = {}  # 페이지 ID → 댓글 목록 요청 시 낼 오류 코드
+        self.comment_errors: dict[str, str] = {}
+        self.users_restricted = False  # 연동에 "사용자 정보 읽기"가 꺼진 경우  # 페이지 ID → 댓글 목록 요청 시 낼 오류 코드
         self.calls: list[tuple[str, dict]] = []
         c = self.client = _NS()
         c.search = self._search
@@ -65,7 +66,7 @@ class FakeWorkspace:
 
     def add_database(self, dbid: str, title: str, *, parent: tuple[str, str], data_source_id: str) -> None:
         self.databases[dbid] = {"object": "database", "id": dbid, "title": [{"plain_text": title}],
-                                "parent": self._parent(parent), "in_trash": False,
+                                "parent": self._parent(parent), "in_trash": False, "archived": False,
                                 "data_sources": [{"id": data_source_id, "name": title}]}
         self.data_sources[data_source_id] = {
             "object": "data_source", "id": data_source_id, "title": [{"plain_text": title}],
@@ -76,11 +77,14 @@ class FakeWorkspace:
         self.blocks_[bid] = {"object": "block", "id": bid, "parent": self._parent(parent)}
 
     def add_comment(self, page_id: str, cid: str, author: str, text: str, *, at: datetime,
-                    discussion_id: str) -> None:
+                    discussion_id: str, edited_at: datetime | None = None, attachments: int = 0) -> None:
         self.comments_.setdefault(page_id, []).append({
             "object": "comment", "id": cid, "discussion_id": discussion_id, "created_time": _iso(at),
+            "last_edited_time": _iso(edited_at or at),
             "created_by": {"object": "user", "id": author}, "parent": {"type": "page_id", "page_id": page_id},
-            "rich_text": [{"plain_text": part} for part in text.split("|")]})
+            "rich_text": [{"plain_text": part} for part in text.split("|") if part],
+            "attachments": [{"category": "productivity", "file": {"url": f"https://files.example/{cid}/{i}"}}
+                            for i in range(attachments)]})
 
     def resolve_comment(self, cid: str) -> None:
         for page_id, items in self.comments_.items():
@@ -113,6 +117,9 @@ class FakeWorkspace:
         return self._get(self.blocks_, block_id, "blocks.retrieve")
 
     def _user(self, user_id):
+        if self.users_restricted:
+            self.calls.append(("users.retrieve", {"id": user_id}))
+            raise notion_error("restricted_resource", 403)
         return self._get(self.users_, user_id, "users.retrieve")
 
     def _visible_ds(self, ds):
@@ -120,11 +127,12 @@ class FakeWorkspace:
 
     def _search(self, filter=None, sort=None, start_cursor=None, page_size=100, query=None):
         self.calls.append(("search", {"filter": filter, "start_cursor": start_cursor}))
-        kind = (filter or {}).get("value", "page")
-        if kind == "page":
-            items = [p for p in self.pages.values() if p["id"] not in self.hidden]
-        else:
-            items = [d for d in self.data_sources.values() if self._visible_ds(d)]
+        kind = (filter or {}).get("value")  # 필터가 없으면 실제 API처럼 페이지와 데이터 소스를 함께 준다
+        items = []
+        if kind in (None, "page"):
+            items += [p for p in self.pages.values() if p["id"] not in self.hidden]
+        if kind in (None, "data_source"):
+            items += [d for d in self.data_sources.values() if self._visible_ds(d)]
         items.sort(key=lambda x: x["last_edited_time"],
                    reverse=(sort or {}).get("direction") == "descending")
         start = int(start_cursor or 0)
@@ -139,6 +147,8 @@ class FakeWorkspace:
                      if k.replace("-", "") == block_id.replace("-", "")), None)
         if code:
             raise notion_error(code, 404 if code == "object_not_found" else 403)
+        if any(h.replace("-", "") == block_id.replace("-", "") for h in self.hidden):
+            raise notion_error("object_not_found", 404)  # 실제 API: 볼 수 없는 페이지의 댓글은 404
         key = next((k for k in self.comments_ if k.replace("-", "") == block_id.replace("-", "")), None)
         items = self.comments_.get(key, [])
         start = int(start_cursor or 0)

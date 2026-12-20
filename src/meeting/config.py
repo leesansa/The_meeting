@@ -31,6 +31,8 @@ class Settings(BaseSettings):
     # 2단계: Notion 게시
     notion_token: str = ""
     notion_digest_database_id: str = ""
+    # 4단계: Notion 수집용 연동(읽기 전용, 게시용과 따로)
+    notion_reader_token: str = ""
 
     @property
     def llm_allowed_domain_list(self) -> tuple[str, ...]:

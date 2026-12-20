@@ -111,3 +111,14 @@ def test_hyphenated_term_is_found(session, slack_channel, kim):
     upsert_messages(session, slack_channel, [(make_msg("C1:1", "다음주 on-call 일정"), kim)])
     session.commit()
     assert len(search_messages(session, keyword="on-call")) == 1
+
+
+def test_recent_thread_keys_include_comment_threads(session, slack_channel, kim):
+    from meeting.messages import recent_thread_keys
+    upsert_messages(session, slack_channel, [
+        (make_msg("c1", "댓글", kind="comment", thread_key="PAGE1"), kim),
+        (make_msg("r1", "답글", kind="reply", thread_key="T1"), kim),
+        (make_msg("m1", "메시지", kind="message", thread_key="M1"), kim),
+    ])
+    keys = set(recent_thread_keys(session, slack_channel, datetime(2026, 12, 1, tzinfo=UTC)))
+    assert keys == {"PAGE1", "T1"}

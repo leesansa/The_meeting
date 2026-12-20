@@ -104,7 +104,12 @@ def _start_scheduler(sessions, settings) -> None:
         print(f"주간 작업: {outcome}", flush=True)
         return outcome
 
-    sched = build_scheduler(settings, run_daily=run_daily, run_digest=run_digest)
+    from meeting.job_runs import abandon_running
+    with sessions() as s:
+        if n := abandon_running(s, datetime.now(UTC)):
+            print(f"이전에 끝나지 않은 실행 {n}건을 '중단됨'으로 닫았습니다.", flush=True)
+    sched = build_scheduler(settings, run_daily=run_daily, run_digest=run_digest,
+                            alert=notifier_from_settings(settings).send)
     print(f"스케줄러 시작: 수집 {settings.schedule_collect_cron}, 주간 자료 {settings.schedule_digest_cron}"
           " (Asia/Seoul)", flush=True)
     sched.start()

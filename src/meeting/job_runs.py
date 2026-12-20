@@ -35,6 +35,15 @@ def last_run(session: Session, job: str, statuses: tuple[str, ...]):
         .order_by(job_runs.c.started_at.desc(), job_runs.c.id.desc()).limit(1)).first()
 
 
+def abandon_running(session: Session, now: datetime) -> int:
+    """스케줄러가 다시 시작될 때, 이전 프로세스가 끝내지 못한 실행을 실패로 닫는다."""
+    n = session.execute(update(job_runs).where(job_runs.c.status == "running").values(
+        status="failed", finished_at=to_utc_naive(now),
+        summary="중단됨: 실행 중에 스케줄러가 멈췄거나 다시 시작됐습니다")).rowcount
+    session.commit()
+    return n
+
+
 DAILY_STALE = timedelta(hours=26)
 DIGEST_STALE = timedelta(days=8)
 STUCK = timedelta(hours=6)

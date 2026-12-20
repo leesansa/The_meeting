@@ -1,0 +1,58 @@
+# 운영용 Compose (docs/setup.md 14절). 개발·테스트용 MySQL은 docker-compose.yml 을 쓴다.
+# 비밀번호는 같은 폴더의 .env 에서 읽는다: MYSQL_ROOT_PASSWORD, MYSQL_APP_PASSWORD
+x-app: &app
+  build: .
+  image: the-meeting:latest
+  env_file: .env
+  environment:
+    MEETING_DATABASE_URL: "mysql+pymysql://meeting:${MYSQL_APP_PASSWORD:?MYSQL_APP_PASSWORD를 .env에 넣으세요}@mysql:3306/meeting?charset=utf8mb4"
+  depends_on:
+    mysql:
+      condition: service_healthy
+  restart: unless-stopped
+
+services:
+  mysql:
+    image: mysql:8.4
+    environment:
+      MYSQL_ROOT_PASSWORD: ${MYSQL_ROOT_PASSWORD:?MYSQL_ROOT_PASSWORD를 .env에 넣으세요}
+      MYSQL_DATABASE: meeting
+      MYSQL_USER: meeting
+      MYSQL_PASSWORD: ${MYSQL_APP_PASSWORD:?MYSQL_APP_PASSWORD를 .env에 넣으세요}
+    command:
+      - --character-set-server=utf8mb4
+      - --collation-server=utf8mb4_0900_ai_ci
+      - --ngram-token-size=2
+    healthcheck:
+      test: ["CMD-SHELL", "mysqladmin ping -h 127.0.0.1 -uroot -p\"$$MYSQL_ROOT_PASSWORD\""]
+      interval: 10s
+      retries: 30
+    volumes:
+      - mysql-data:/var/lib/mysql
+    restart: unless-stopped
+    # 포트를 밖으로 열지 않는다. 앱 컨테이너만 내부 네트워크로 접속한다.
+
+  webapp:
+    <<: *app
+    command: ["streamlit", "run", "src/meeting/webapp/app.py", "--server.port", "8501", "--server.address", "0.0.0.0"]
+    ports:
+      - "8501:8501"
+    volumes:
+      - ./.streamlit/secrets.toml:/app/.streamlit/secrets.toml:ro
+    healthcheck:
+      test: ["CMD", "python", "-c", "import urllib.request; urllib.request.urlopen('http://127.0.0.1:8501/_stcore/health')"]
+      interval: 30s
+      retries: 3
+
+  scheduler:
+    <<: *app
+    command: ["python", "-m", "meeting", "scheduler"]
+
+  migrate:
+    <<: *app
+    command: ["python", "-m", "meeting", "migrate"]
+    restart: "no"
+    profiles: ["tools"]
+
+volumes:
+  mysql-data:

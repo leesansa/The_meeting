@@ -119,6 +119,7 @@ def main(argv: list[str] | None = None) -> int:
     parser = argparse.ArgumentParser(prog="python -m meeting")
     sub = parser.add_subparsers(dest="command", required=True)
     sub.add_parser("migrate", help="DB 스키마를 최신으로 올린다")
+    sub.add_parser("db-check", help="새 DB 서버에서 한국어 검색, 암호화, 권한이 되는지 확인한다")
     for name, help_text in (("sync-channels", "플랫폼의 공개 채널 목록을 가져온다 (새 채널은 꺼진 상태)"),
                             ("collect", "켜진 채널의 메시지를 수집한다")):
         p = sub.add_parser(name, help=help_text)
@@ -141,6 +142,15 @@ def main(argv: list[str] | None = None) -> int:
         return 0
 
     settings = _settings()
+
+    if args.command == "db-check":
+        from meeting.db import check
+        from meeting.db.engine import make_engine
+        results = check.check_database(make_engine(settings.database_url))
+        for r in results:
+            print(f"[{'확인' if r.ok else '실패'}] {r.name}: {r.detail}")
+        return 0 if all(r.ok for r in results) else 1
+
     sessions = _sessions(settings)
 
     if args.command == "scheduler":

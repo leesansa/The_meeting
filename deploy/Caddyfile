@@ -1,0 +1,11 @@
+# 인증서는 Let's Encrypt에서 자동으로 받는다(80 포트 필요). 웹소켓은 따로 설정하지 않아도 넘어간다.
+{
+	# 443은 회사 IP에만 열려 있어 TLS-ALPN 방식은 실패한다. 80 포트를 쓰는 HTTP 방식만 쓴다.
+	cert_issuer acme {
+		disable_tlsalpn_challenge
+	}
+}
+
+{$MEETING_PUBLIC_HOST} {
+	reverse_proxy webapp:8501
+}

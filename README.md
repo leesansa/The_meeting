@@ -5,6 +5,7 @@ Slack · Notion · Discord 대화를 모아 **매주 회의 자료를 자동으�
 - 설계: [docs/superpowers/specs/2026-12-20-meeting-pipeline-design.md](docs/superpowers/specs/2026-12-20-meeting-pipeline-design.md)
 - 1단계 구현 계획: [docs/superpowers/plans/2026-12-20-stage1-slack-lookup.md](docs/superpowers/plans/2026-12-20-stage1-slack-lookup.md)
 - 설치·운영 안내: [docs/setup.md](docs/setup.md)
+- Oracle Cloud 배포 안내: [docs/oracle-cloud.md](docs/oracle-cloud.md) (`compose.oracle.yml`)
 
 ## 현재 상태 (1~5단계)
 
@@ -19,4 +20,4 @@ Slack · Notion · Discord 대화를 모아 **매주 회의 자료를 자동으�
 - 운영 자동화: 매일 03:00 수집·보관 기간(1년) 정리, 금요일 16:00 주간 자료(한국 시간), 실패 시 Slack 운영 채널 알림, 관리 화면 "자동 실행 기록", Docker Compose 배포(`compose.prod.yml`)
 - 5단계 계획: [docs/superpowers/plans/2026-12-20-stage5-operations.md](docs/superpowers/plans/2026-12-20-stage5-operations.md)
 
-다음 단계: 사내 서버에 배포해 2주 연속 자동 실행 확인 (docs/setup.md 14절).
+다음 단계: 배포해 2주 연속 자동 실행 확인 (docs/oracle-cloud.md, docs/setup.md 14절).

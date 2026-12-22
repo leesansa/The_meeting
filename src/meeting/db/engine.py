@@ -16,8 +16,18 @@ def make_engine(url: str) -> Engine:
         u = u.update_query_dict({"charset": REQUIRED_CHARSET})
     elif charset != REQUIRED_CHARSET:
         raise ValueError(f"charset must be {REQUIRED_CHARSET}, got {charset!r}")
+    # require_tls·ssl_ca는 우리 설정이라 떼어 내고 드라이버의 ssl 인자로 바꾼다.
+    # ssl 인자가 없으면 PyMySQL은 서버가 TLS를 지원하지 않을 때 평문으로 접속한다.
+    ca = u.query.get("ssl_ca")
+    require_tls = u.query.get("require_tls") == "1"
+    u = u.difference_update_query(["ssl_ca", "require_tls"])
+    connect_args = {}
+    if ca:
+        connect_args["ssl"] = {"ca": ca, "check_hostname": False, "verify_mode": "required"}
+    elif require_tls:
+        connect_args["ssl"] = {"verify_mode": "none"}
     # hide_parameters: DB 오류 문장에 메시지 본문(SQL 파라미터)이 실려 알림·로그로 새지 않게 한다
-    return create_engine(u, pool_pre_ping=True, hide_parameters=True)
+    return create_engine(u, pool_pre_ping=True, hide_parameters=True, connect_args=connect_args)
 
 
 def session_factory(engine: Engine) -> sessionmaker[Session]:

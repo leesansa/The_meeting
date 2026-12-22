@@ -6,7 +6,8 @@ from meeting.config import Settings
 
 @pytest.fixture(autouse=True)
 def _no_db_env(monkeypatch):
-    for k in ("MEETING_DATABASE_URL", "MEETING_DB_HOST", "MEETING_DB_USER", "MEETING_DB_PASSWORD"):
+    for k in ("MEETING_DATABASE_URL", "MEETING_DB_HOST", "MEETING_DB_USER", "MEETING_DB_PASSWORD",
+              "MEETING_DB_REQUIRE_TLS", "MEETING_DB_SSL_CA"):
         monkeypatch.delenv(k, raising=False)
 
 
@@ -27,3 +28,18 @@ def test_database_url_wins_over_parts():
 def test_missing_db_settings_is_a_clear_error():
     with pytest.raises(ValueError, match="MEETING_DATABASE_URL 또는 MEETING_DB_HOST"):
         Settings(_env_file=None)
+
+
+# --- Oracle Cloud 배포: DB 연결 암호화 ---
+def test_require_tls_is_added_to_url():
+    s = Settings(db_host="10.0.1.5", db_user="meeting", db_password="p@ss", db_require_tls=True, _env_file=None)
+    url = make_url(s.database_url)
+    assert url.query["require_tls"] == "1" and "ssl_ca" not in url.query and url.password == "p@ss"
+
+
+def test_require_tls_applies_to_explicit_database_url():
+    s = Settings(database_url="mysql+pymysql://u:p%40@h/x?charset=utf8mb4", db_require_tls=True,
+                 db_ssl_ca="/etc/ca.pem", _env_file=None)
+    url = make_url(s.database_url)
+    assert dict(url.query) == {"charset": "utf8mb4", "require_tls": "1", "ssl_ca": "/etc/ca.pem"}
+    assert url.password == "p@"

@@ -19,6 +19,7 @@ class Settings(BaseSettings):
     # 서버가 암호화를 지원하지 않으면 접속하지 않는다. CA 파일을 주면 서버 인증서도 검증한다.
     db_require_tls: bool = False
     db_ssl_ca: str = ""
+    backup_dir: str = ""  # 매일 작업이 백업이 끊겼는지 확인할 폴더 (비우면 확인하지 않음)
     slack_bot_token: str = ""
     slack_workspace_domain: str = ""
     slack_team_id: str = ""  # 로그인 허용 워크스페이스 (T로 시작)

@@ -10,6 +10,7 @@ from datetime import date, datetime, timedelta
 from sqlalchemy import select
 from sqlalchemy.orm import sessionmaker
 
+from meeting.backup_check import backup_problem
 from meeting.collectors.base import Collector
 from meeting.db.tables import channels
 from meeting.digest.runner import run_digest
@@ -116,6 +117,14 @@ def daily_job(sessions: sessionmaker, settings, *, now: datetime,
     except Exception as e:
         problems.append(f"보관 기간 정리 실패: {e}")
         parts.append("보관 기간 정리 실패")
+    if settings.backup_dir:
+        try:
+            problem = backup_problem(settings.backup_dir, now)
+        except OSError as e:
+            problem = f"DB 백업 폴더를 확인할 수 없습니다: {e.strerror}"
+        if problem:
+            problems.append(problem)
+            parts.append("백업 확인 필요")
 
     if platforms and failed >= len(platforms):
         status = "failed"

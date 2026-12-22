@@ -8,13 +8,19 @@
 
 **Tech Stack:** 기존과 같음 + `compose.oracle.yml`, Caddy 2, `mysql:8.4` 이미지(백업용 `mysqldump`), WireGuard(호스트에 설치)
 
-**Spec:** `docs/superpowers/specs/2026-12-20-meeting-pipeline-design.md` (3장, 6장, 8장에 2026-12-22 결정 반영)
+**Spec:** `docs/superpowers/specs/2026-12-20-meeting-pipeline-design.md` (3장, 6장에 2026-12-22 결정 반영)
 
 ```
 직원 브라우저 ──HTTPS(회사 IP만)──▶ VM: caddy ─▶ webapp ─┐
                                       scheduler ────────┼─TLS, 사설 주소─▶ MySQL HeatWave
 사내 GPU 서버(vLLM) ──WireGuard──▶ VM  ◀─ scheduler(요약)  └─ backup(매일 덤프)
 ```
+
+## 계정 상태 (2026-12-22 사용자 확인)
+
+- 무료 체험(Free Trial) 계정이고 홈 리전은 **싱가포르**다. VM과 DB를 모두 싱가포르에 둔다.
+- 체험은 30일 또는 크레딧 $300 소진 중 먼저 오는 때에 끝난다. 끝난 뒤 유료 전환을 하지 않으면 **유료로 만든 자원과 그 데이터는 유예 기간 뒤 삭제**되고, Always Free로 표시된 자원만 남는다. 그래서 처음부터 Always Free 자원만 만든다.
+- 직원 개인정보를 해외에 보관하게 되므로 개인정보 보호법 제28조의8(국외 이전) 검토가 필요하다. 승인 전에는 실제 사내 대화를 넣지 않고 시험용 Slack 워크스페이스로만 확인한다.
 
 ## 확인한 것과 확인하지 못한 것
 
@@ -24,7 +30,7 @@
 | DB는 사설 주소만 제공 | Oracle 문서(검색)로 확인 |
 | 무료 VM(A1, arm64)은 2 OCPU/12GB, 7일간 CPU·네트워크·메모리가 모두 20% 미만이면 회수될 수 있음 | Oracle 문서(검색)로 확인 |
 | PyMySQL은 설정이 없으면 서버가 TLS를 지원하지 않을 때 평문으로 접속 | 설치된 1.2.4 코드로 확인 |
-| 서울·춘천에서 무료 DB를 만들 수 있는지 | **확인 못 함**: 가입 전에 사용자가 확인 |
+| 싱가포르에서 지금 무료 DB와 A1 VM을 만들 수 있는지 | **확인 못 함**: 콘솔의 서비스 한도에서 `MySQL.Free`와 A1을 확인. 자리가 없으면 "out of capacity" 오류가 나고 며칠 걸릴 수 있음 |
 | HeatWave에서 ngram 전문 검색이 되는지 | **확인 못 함**: Task 2의 `db-check`로 첫날 확인 |
 | 유료(종량제) 계정으로 바꾸면 VM 회수 대상에서 빠지는지 | **확인 못 함**: 안내서에 Oracle에 확인하라고 적음 |
 
@@ -159,7 +165,7 @@
 - Modify: `docs/setup.md` 14절(두 배포 방식 안내), `README.md`
 
 **내용 (이 순서로):**
-1. 시작 전 확인: 보안·개인정보 담당자 승인, 홈 리전에서 무료 MySQL을 만들 수 있는지(가입 뒤에는 홈 리전을 바꿀 수 없음)
+1. 시작 전 확인: 보안·개인정보 담당자 승인(해외 보관 포함), 싱가포르 리전의 `MySQL.Free`·A1 서비스 한도, 체험이 끝나기 전 확인표(모든 자원에 Always Free 표시가 있는지, A1 합계가 2 OCPU/12GB 이하인지)
 2. VCN, 공용 서브넷(VM)과 사설 서브넷(DB), 보안 규칙 표: 443은 회사 공인 IP만, 80은 전체(인증서 발급용), 22는 관리자 IP만, UDP 51820은 회사 공인 IP만, 3306은 VM 서브넷에서만
 3. MySQL 만들기(Always Free 선택, 8.4)와 앱 계정: `CREATE USER ... REQUIRE SSL`, `GRANT ... ON meeting.*`
 4. VM 만들기(A1, 2 OCPU/12GB), Docker 설치, VM 이미지의 기본 방화벽에서 포트 열기

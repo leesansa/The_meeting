@@ -45,7 +45,7 @@
   - 2026-12-20에 MySQL 8.0.46으로 ngram 한국어 전문 검색, `ON DUPLICATE KEY UPDATE`, JSON 컬럼, SQLAlchemy+PyMySQL 접속을 직접 테스트해 확인함
   - **문자셋은 서버, DB, 접속 문자열 모두 `utf8mb4`여야 한다.** 테스트에서 접속 문자셋이 latin1이면 한글이 깨진 채 저장되고 검색과 조회가 틀리게 나왔다.
 - 요약 모델: **사내에 설치한 모델만 사용한다 [결정]**. 외부 LLM API(Claude, OpenAI 등)는 쓰지 않는다.
-- 저장과 실행 위치: **Oracle Cloud(VM + 상시 무료 MySQL HeatWave) [결정, 2026-12-22]**. 원래 원칙은 "대화 내용은 사내 서버 밖으로 나가지 않는다"였으나, 이 결정으로 대화 원문과 백업이 Oracle Cloud에 저장된다. 운영 전에 보안·개인정보 담당자의 승인이 필요하다. 요약은 계속 사내 모델만 쓴다. 구성은 `docs/superpowers/plans/2026-12-22-oracle-cloud-deploy.md`를 따른다.
+- 저장과 실행 위치: **Oracle Cloud 싱가포르 리전(VM + 상시 무료 MySQL HeatWave) [결정, 2026-12-22]**. 원래 원칙은 "대화 내용은 사내 서버 밖으로 나가지 않는다"였으나, 이 결정으로 대화 원문과 백업이 해외(싱가포르)에 저장된다. 운영 전에 보안·개인정보 담당자의 승인이 필요하고, 개인정보 국외 이전(개인정보 보호법 제28조의8) 검토를 포함해야 한다. 요약은 계속 사내 모델만 쓴다. 구성은 `docs/superpowers/plans/2026-12-22-oracle-cloud-deploy.md`를 따른다.
 - 개인정보: 직원 대화를 수집하므로 수집 범위 공지, 보관 기간, 열람 권한을 정해야 한다 (6장).
 - API 제약
   - Slack: 봇이 초대된 채널만 읽을 수 있음. `conversations.history`는 Tier 3 수준 속도 제한.

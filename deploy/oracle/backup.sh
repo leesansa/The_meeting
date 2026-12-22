@@ -18,7 +18,9 @@ trap 'rm -f "$options" "$partial" "$partial.gz"' EXIT
 trap 'exit 1' INT TERM
 
 # 비밀번호는 명령줄에 넘기면 프로세스 목록에 보이므로 권한 600인 옵션 파일로 넘긴다.
-printf '[client]\npassword="%s"\n' "${MEETING_DB_PASSWORD//\\/\\\\}" > "$options"
+password="${MEETING_DB_PASSWORD//\\/\\\\}"
+password="${password//\"/\\\"}"
+printf '[client]\npassword="%s"\n' "$password" > "$options"
 
 # GTID와 테이블스페이스 정보는 앱 계정 권한으로 읽을 수 없고 복구에도 필요 없다.
 mysqldump --defaults-extra-file="$options" --ssl-mode=REQUIRED \
@@ -26,7 +28,7 @@ mysqldump --defaults-extra-file="$options" --ssl-mode=REQUIRED \
   --default-character-set=utf8mb4 --single-transaction --no-tablespaces --set-gtid-purged=OFF \
   "$MEETING_DB_NAME" > "$partial" || fail "mysqldump가 오류로 끝났습니다"
 [[ "$(tail -n 1 "$partial")" == "-- Dump completed"* ]] || fail "덤프가 도중에 끊겼습니다"
-gzip "$partial" && mv "$partial.gz" "$final" || fail "압축 파일을 저장할 수 없습니다"
+gzip -f "$partial" && mv "$partial.gz" "$final" || fail "압축 파일을 저장할 수 없습니다"
 
 now="$(date +%s)"
 for f in "$dir"/meeting-*.sql.gz; do

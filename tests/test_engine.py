@@ -60,8 +60,8 @@ def test_engine_require_tls_passes_ssl_dict():
 
 
 def test_engine_ssl_ca_verifies_certificate():
-    args = _connect_args(BASE + "&require_tls=1&ssl_ca=/etc/ca.pem")
-    assert args["ssl"] == {"ca": "/etc/ca.pem", "check_hostname": False, "verify_mode": "required"}
+    args = _connect_args(BASE + "&require_tls=1&ssl_ca=/etc/ca.pem&ssl_check_hostname=false")
+    assert args["ssl"] == {"ca": "/etc/ca.pem", "check_hostname": False}
 
 
 def test_require_tls_connects_encrypted(engine):
@@ -104,3 +104,14 @@ def test_require_tls_refuses_plaintext_server(plaintext_server):
         e.connect()
     thread.join(5)
     assert received == [b""]  # 계정 정보를 평문으로 보내지 않았다
+
+
+def test_handwritten_ssl_options_are_kept():
+    args = _connect_args(BASE + "&ssl_ca=/ca&ssl_cert=/cert&ssl_key=/key&ssl_check_hostname=true")
+    assert args["ssl"] == {"ca": "/ca", "cert": "/cert", "key": "/key", "check_hostname": True}
+
+
+@pytest.mark.parametrize("value", ["true", "yes", "0"])
+def test_unknown_require_tls_value_is_refused(value):
+    with pytest.raises(ValueError, match="require_tls"):
+        make_engine(BASE + f"&require_tls={value}")

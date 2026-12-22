@@ -41,5 +41,6 @@ def test_require_tls_applies_to_explicit_database_url():
     s = Settings(database_url="mysql+pymysql://u:p%40@h/x?charset=utf8mb4", db_require_tls=True,
                  db_ssl_ca="/etc/ca.pem", _env_file=None)
     url = make_url(s.database_url)
-    assert dict(url.query) == {"charset": "utf8mb4", "require_tls": "1", "ssl_ca": "/etc/ca.pem"}
+    assert dict(url.query) == {"charset": "utf8mb4", "require_tls": "1", "ssl_ca": "/etc/ca.pem",
+                               "ssl_check_hostname": "false"}
     assert url.password == "p@"

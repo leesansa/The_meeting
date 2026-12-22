@@ -33,7 +33,7 @@
 |---|---|---|---|
 | 공용 | TCP 443 | 회사 공인 IP | 조회 화면 |
 | 공용 | TCP 80 | 전체 | HTTPS 인증서 발급. 화면은 나오지 않고 443으로 넘기기만 합니다 |
-| 공용 | TCP 22 | 관리자 IP | SSH |
+| 공용 | TCP 22 | 관리자 IP, 백업을 가져갈 사내 서버의 공인 IP | SSH |
 | 공용 | UDP 51820 | 회사 공인 IP | 사내 GPU 서버와 잇는 WireGuard |
 | 사설 | TCP 3306 | `10.0.0.0/24` | VM에서 DB로 |
 
@@ -81,7 +81,10 @@
    MEETING_DB_USER=meeting
    MEETING_DB_PASSWORD='<앱 비밀번호>'
    MEETING_PUBLIC_HOST=meeting.example.com
+   MEETING_OPS_SLACK_CHANNEL=<운영 채널 ID>
    ```
+
+   운영 채널은 setup.md 14절 2번대로 준비합니다(`chat:write` 권한과 봇 초대). **비워 두면 수집 실패와 백업 경고가 Slack으로 오지 않고** 컨테이너 로그에만 남습니다.
 
    비밀번호에 `$`가 있으면 Compose가 변수로 읽으니 작은따옴표로 감쌉니다. `sudo chown root:root .env && sudo chmod 600 .env`로 다른 계정이 읽지 못하게 하세요.
 
@@ -192,7 +195,14 @@ GPU 서버가 VM으로 먼저 연결하므로 사내 방화벽에 들어오는 �
 
    실패하면 `sudo journalctl -u meeting-backup.service`를 봅니다. 최근 24시간 안에 만든 백업이 없으면 매일 작업이 운영 채널로 알립니다.
 
-2. **백업을 사내에도 한 벌 둡니다.** VM이 회수되면 VM 안의 백업도 함께 사라집니다. 사내 서버에서 `backups` 폴더를 매일 가져오세요(예: `rsync`). 백업에는 대화 원문이 들어 있으니 접근을 제한하고, 오래된 사본도 함께 지웁니다.
+2. **백업을 사내에도 한 벌 둡니다.** VM이 회수되면 VM 안의 백업도 함께 사라집니다. 사내 서버의 cron에서 매일 가져오세요. 백업 파일은 VM의 root만 읽을 수 있어서 `--rsync-path`가 필요합니다. 뒤의 `find`는 복사가 성공했을 때만 30일 지난 사본을 지웁니다.
+
+   ```bash
+   rsync -a --rsync-path="sudo rsync" ubuntu@<VM 공인 IP>:/opt/the-meeting/backups/ <사내 백업 폴더>/ && find <사내 백업 폴더> -name 'meeting-*.sql.gz' -mtime +30 -delete
+   ```
+
+   - 처음 한 번은 직접 실행해 파일이 도착했는지 확인하세요. **이 복사가 실패해도 시스템은 알려주지 않습니다.** cron 실패 메일 등을 켜 두세요.
+   - 이 SSH 키로는 VM 전체를 관리할 수 있으니, 전용 키를 만들어 그 서버에만 두세요. 백업에는 대화 원문이 들어 있으니 폴더 접근도 제한합니다.
 
 3. **복구 연습**을 운영 시작 때 한 번, 이후 분기마다 합니다. 운영 DB는 건드리지 않습니다.
 
@@ -216,7 +226,34 @@ GPU 서버가 VM으로 먼저 연결하므로 사내 방화벽에 들어오는 �
    sudo docker rm -fv restore-test
    ```
 
-**실제로 복구할 때**: `scheduler`와 `webapp`을 멈추고, 새 DB에 5절의 DB와 계정을 만든 뒤 같은 방법으로 백업을 넣습니다. `.env`의 `MEETING_DB_HOST`를 바꾸고 `db-check` → `migrate` → `up -d` 순서로 실행합니다.
+### 실제로 복구할 때
+
+1. 앱과 **백업 타이머**를 멈춥니다. 타이머를 그대로 두면 덜 채워진 DB가 최신 백업으로 저장될 수 있습니다.
+
+   ```bash
+   sudo systemctl stop meeting-backup.timer && sudo docker compose -f compose.oracle.yml stop scheduler webapp
+   ```
+
+2. 새 DB에 5절 1~2번대로 DB와 앱 계정을 만들고, `.env`의 `MEETING_DB_HOST`를 새 주소로 바꾼 뒤 `db-check`를 실행합니다.
+3. 앱 비밀번호를 입력하고(화면에 보이지 않습니다) 백업을 넣습니다.
+
+   ```bash
+   read -rs MYSQL_PWD && export MYSQL_PWD
+   ```
+
+   ```bash
+   sudo gunzip -c backups/<백업 파일> | sudo --preserve-env=MYSQL_PWD docker run --rm -i -e MYSQL_PWD mysql:8.4 mysql --ssl-mode=REQUIRED -h <새 DB 사설 IP> -u meeting meeting
+   ```
+
+   ```bash
+   unset MYSQL_PWD
+   ```
+
+4. `migrate`와 `up -d`를 실행하고, 조회 화면에서 최근 메시지를 확인한 뒤 타이머를 다시 켭니다.
+
+   ```bash
+   sudo systemctl start meeting-backup.timer
+   ```
 
 ## 9. VM이 멈추거나 회수될 때
 

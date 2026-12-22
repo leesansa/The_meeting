@@ -1,5 +1,7 @@
 # Oracle Cloud 배포 구현 계획
 
+> **쓰지 않는 계획 (2026-12-22):** 싱가포르 리전에 무료 VM 자리가 없어 그만뒀습니다. `2026-12-22-google-cloud-deploy.md`가 이 계획을 대신합니다.
+
 > **For agentic workers:** REQUIRED SUB-SKILL: Use superpowers:subagent-driven-development or superpowers:executing-plans to implement this plan task-by-task. Steps use checkbox (`- [ ]`) syntax for tracking.
 
 **Goal:** 조회 화면과 스케줄러를 Oracle Cloud VM에서, DB를 Oracle Cloud의 상시 무료 MySQL HeatWave에서 돌릴 수 있게 한다.

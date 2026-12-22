@@ -1,4 +1,4 @@
-"""deploy/oracle/backup.sh와 백업 점검."""
+"""deploy/backup.sh와 백업 점검."""
 import gzip
 import os
 import shutil
@@ -16,7 +16,7 @@ from meeting.db.tables import people
 from tests.conftest import ROOT, _recreate_database
 from tests.test_jobs import BASE, NOW, Recorder
 
-SCRIPT = ROOT / "deploy/oracle/backup.sh"
+SCRIPT = ROOT / "deploy/backup.sh"
 PASSWORDS = ["p\"a'ss #1\\n$x", 'a"b#c']
 needs_client = pytest.mark.skipif(not shutil.which("mysqldump"), reason="mysqldump 없음")
 

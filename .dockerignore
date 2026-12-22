@@ -7,3 +7,5 @@
 .pytest_cache
 docs
 tests
+backups
+deploy

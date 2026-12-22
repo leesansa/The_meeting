@@ -2,7 +2,7 @@ from functools import lru_cache
 from typing import Literal
 
 from pydantic import Field, field_validator, model_validator
-from sqlalchemy.engine import URL
+from sqlalchemy.engine import URL, make_url
 from pydantic_settings import BaseSettings, SettingsConfigDict
 
 
@@ -16,6 +16,10 @@ class Settings(BaseSettings):
     db_user: str = ""
     db_password: str = ""
     db_name: str = "meeting"
+    # 서버가 암호화를 지원하지 않으면 접속하지 않는다. CA 파일을 주면 서버 인증서도 검증한다.
+    db_require_tls: bool = False
+    db_ssl_ca: str = ""
+    backup_dir: str = ""  # 매일 작업이 백업이 끊겼는지 확인할 폴더 (비우면 확인하지 않음)
     slack_bot_token: str = ""
     slack_workspace_domain: str = ""
     slack_team_id: str = ""  # 로그인 허용 워크스페이스 (T로 시작)
@@ -74,6 +78,17 @@ class Settings(BaseSettings):
                 host=self.db_host, port=self.db_port, database=self.db_name,
                 query={"charset": "utf8mb4"},
             ).render_as_string(hide_password=False)
+        # 접속 주소에 합쳐야 앱, 명령어, Alembic이 모두 같은 규칙을 따른다 (make_engine이 해석)
+        tls = {}
+        if self.db_require_tls:
+            tls["require_tls"] = "1"
+        if self.db_ssl_ca:
+            tls["ssl_ca"] = self.db_ssl_ca
+            # 사설 IP로 접속하므로 인증서의 이름은 맞지 않는다. 발급한 CA만 확인한다.
+            tls["ssl_check_hostname"] = "false"
+        if tls:
+            self.database_url = make_url(self.database_url).update_query_dict(tls).render_as_string(
+                hide_password=False)
         return self
 
     @property

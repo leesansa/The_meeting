@@ -130,7 +130,7 @@ def test_backup_problem_missing_stale_fresh(tmp_path):
     assert "없습니다" in backup_problem(str(tmp_path / "nowhere"), now)
     assert "없습니다" in backup_problem(str(tmp_path), now)
     _old_backup(tmp_path, 3)
-    assert "26시간" in backup_problem(str(tmp_path), now)
+    assert "24시간" in backup_problem(str(tmp_path), now)
     _old_backup(tmp_path, 0, "meeting-20261222-023000.sql.gz")
     assert backup_problem(str(tmp_path), now) is None
 
@@ -145,3 +145,11 @@ def test_daily_job_warns_when_backup_is_stale(sessions, tmp_path):
 def test_daily_job_ignores_backup_when_not_configured(sessions):
     out = jobs.daily_job(sessions, Settings(**BASE), now=NOW, collector_for=lambda p: None, notifier=Recorder())
     assert out.status == "ok" and "백업" not in out.summary
+
+
+def test_last_nights_failed_backup_is_noticed_the_same_night(tmp_path):
+    """02:30 백업이 실패하면 03:00 점검 때 마지막 백업은 24시간 30분 전이다."""
+    f = _old_backup(tmp_path, 0)
+    t = (NOW - timedelta(hours=24, minutes=30)).timestamp()
+    os.utime(f, (t, t))
+    assert backup_problem(str(tmp_path), NOW)

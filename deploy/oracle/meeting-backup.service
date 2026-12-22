@@ -1,0 +1,10 @@
+[Unit]
+Description=Back up the meeting database
+Requires=docker.service
+After=docker.service network-online.target
+Wants=network-online.target
+
+[Service]
+Type=oneshot
+WorkingDirectory=/opt/the-meeting
+ExecStart=/usr/bin/docker compose -f compose.oracle.yml --profile tools run --rm -T backup

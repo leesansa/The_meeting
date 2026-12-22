@@ -3,7 +3,7 @@ from datetime import UTC, datetime
 from pathlib import Path
 
 
-def backup_problem(directory: str, now: datetime, max_age_hours: int = 26) -> str | None:
+def backup_problem(directory: str, now: datetime, max_age_hours: int = 24) -> str | None:
     times = [f.stat().st_mtime for f in Path(directory).glob("meeting-*.sql.gz")]
     if not times:
         return "DB 백업 파일이 없습니다"

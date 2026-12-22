@@ -17,7 +17,7 @@ from tests.conftest import ROOT, _recreate_database
 from tests.test_jobs import BASE, NOW, Recorder
 
 SCRIPT = ROOT / "deploy/oracle/backup.sh"
-PASSWORD = "p\"a'ss #1\\n$x"
+PASSWORDS = ["p\"a'ss #1\\n$x", 'a"b#c']
 needs_client = pytest.mark.skipif(not shutil.which("mysqldump"), reason="mysqldump 없음")
 
 
@@ -50,17 +50,18 @@ OK_DUMP = 'echo "CREATE TABLE t (i INT);"\necho "-- Dump completed on 2026-12-22
 
 
 @needs_client
-def test_backup_restores_into_empty_database(engine, session, tmp_path):
+@pytest.mark.parametrize("password", PASSWORDS)
+def test_backup_restores_into_empty_database(engine, session, tmp_path, password):
     session.execute(insert(people).values(email="kim@x.com", name="김민수 🚀"))
     session.commit()
     u = engine.url
     account = f"bk_{u.database}"[:32]
     with engine.connect() as c:  # 안내서의 앱 계정과 같은 권한만 준다
         c.execute(text(f"DROP USER IF EXISTS '{account}'@'%'"))
-        c.execute(text(f"CREATE USER '{account}'@'%' IDENTIFIED BY :p REQUIRE SSL"), {"p": PASSWORD})
+        c.execute(text(f"CREATE USER '{account}'@'%' IDENTIFIED BY :p REQUIRE SSL"), {"p": password})
         c.execute(text(f"GRANT ALL PRIVILEGES ON `{u.database}`.* TO '{account}'@'%'"))
     try:
-        r = _run(tmp_path, user=account, password=PASSWORD, host=u.host, port=u.port, name=u.database)
+        r = _run(tmp_path, user=account, password=password, host=u.host, port=u.port, name=u.database)
     finally:
         with engine.connect() as c:
             c.execute(text(f"DROP USER '{account}'@'%'"))
@@ -153,3 +154,17 @@ def test_last_nights_failed_backup_is_noticed_the_same_night(tmp_path):
     t = (NOW - timedelta(hours=24, minutes=30)).timestamp()
     os.utime(f, (t, t))
     assert backup_problem(str(tmp_path), NOW)
+
+
+def test_leftover_from_killed_run_does_not_break_next_backup(tmp_path):
+    """컨테이너에서는 PID가 늘 1이라, 강제 종료된 실행이 남긴 압축 파일과 이름이 겹친다."""
+    out = tmp_path / "out"
+    out.mkdir()
+    env = {"PATH": f"{_fake_dump(tmp_path, OK_DUMP)}:{os.environ['PATH']}", "BACKUP_DIR": str(out),
+           "MEETING_DB_HOST": "h", "MEETING_DB_USER": "u", "MEETING_DB_PASSWORD": "p", "MEETING_DB_NAME": "x"}
+    # exec는 PID를 바꾸지 않으므로 스크립트가 쓸 이름을 미리 만들어 둘 수 있다
+    r = subprocess.run(["bash", "-c", f'touch "{out}/.partial-$$.sql.gz"; exec bash "{SCRIPT}"'], env=env,
+                       capture_output=True, text=True, stdin=subprocess.DEVNULL, timeout=60)
+    assert r.returncode == 0, r.stderr
+    [f] = out.iterdir()
+    assert b"Dump completed" in gzip.decompress(f.read_bytes())

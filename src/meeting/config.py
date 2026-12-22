@@ -84,6 +84,8 @@ class Settings(BaseSettings):
             tls["require_tls"] = "1"
         if self.db_ssl_ca:
             tls["ssl_ca"] = self.db_ssl_ca
+            # 사설 IP로 접속하므로 인증서의 이름은 맞지 않는다. 발급한 CA만 확인한다.
+            tls["ssl_check_hostname"] = "false"
         if tls:
             self.database_url = make_url(self.database_url).update_query_dict(tls).render_as_string(
                 hide_password=False)

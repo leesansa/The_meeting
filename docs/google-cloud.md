@@ -21,7 +21,7 @@
 **체험은 $300 또는 90일 중 먼저 오는 때 끝납니다.** 그때까지 유료 계정으로 전환하지 않으면 VM이 멈추고, 30일 유예 뒤 **데이터가 삭제됩니다.** 가입한 날 달력에 두 가지를 적어 두세요.
 
 - 80일째: 계속 쓸지 정하고, 쓴다면 콘솔 위쪽의 **업그레이드**를 누릅니다.
-- 그만둔다면: 9절의 백업 파일을 사내로 옮기고 프로젝트를 삭제합니다.
+- 그만둔다면: 9절의 **백업을 사내로 옮기기**대로 파일을 받아 열리는지 확인한 뒤에 프로젝트를 삭제합니다.
 
 **결제 → 예산 및 알림 → 예산 만들기**에서 월 예산(예: $50)을 만들어 두면 넘기 전에 메일이 옵니다. 예산은 알려 주기만 하고 사용을 막지는 않습니다.
 
@@ -107,20 +107,39 @@
    sudo cp .env.example .env && sudo chmod 600 .env && sudo nano .env
    ```
 
-   아래 값은 꼭 넣습니다.
+   **아래 항목은 파일에 이미 있습니다. 새로 붙여넣지 말고 그 줄을 찾아 고치세요.** 같은 이름이 두 번 있으면 뒤의 빈 값이 쓰여서, 오류 없이 알림이 꺼질 수 있습니다. 줄 앞에 `#`이 있으면 `# `까지 지웁니다. nano에서 찾기는 `Ctrl+W`, 저장은 `Ctrl+O` → `Enter`, 나가기는 `Ctrl+X`입니다.
 
    ```
    COMPOSE_FILE=compose.prod.yml:compose.cloud.yml
    MEETING_PUBLIC_HOST=meeting.example.com
+   MEETING_SLACK_BOT_TOKEN=<xoxb-로 시작하는 토큰>
+   MEETING_SLACK_TEAM_ID=<T로 시작하는 워크스페이스 ID>
+   MEETING_ADMIN_EMAILS='["<본인 회사 이메일>"]'
+   MEETING_OPS_SLACK_CHANNEL=<운영 채널 ID>
    MYSQL_ROOT_PASSWORD='<DB 관리자 비밀번호>'
    MYSQL_APP_PASSWORD='<DB 앱 비밀번호>'
-   MEETING_OPS_SLACK_CHANNEL=<운영 채널 ID>
    ```
 
-   - 비밀번호는 작은따옴표로 감쌉니다. 그러지 않으면 `$`가 변수로 읽힙니다. 두 비밀번호는 서로 다르게 하고, **처음 실행한 뒤에는 `.env`만 고쳐서는 바뀌지 않습니다.**
-   - 운영 채널은 setup.md 14절 2번대로 준비합니다(`chat:write` 권한과 봇 초대). **비워 두면 수집 실패와 백업 경고가 Slack으로 오지 않습니다.**
+   - **관리자 이메일이 틀리면 아무도 관리 화면에 들어갈 수 없습니다.** Slack 계정의 이메일과 같아야 합니다.
+   - 비밀번호는 작은따옴표로 감쌉니다. 그러지 않으면 `$`가 변수로 읽힙니다. 비밀번호 안에 작은따옴표(`'`)는 쓰지 마세요. 두 비밀번호는 서로 다르게 하고, **처음 실행한 뒤에는 `.env`만 고쳐서는 바뀌지 않습니다.**
+   - 운영 채널은 setup.md 14절 2번대로 준비합니다(`chat:write` 권한과 봇 초대). 비워 두면 수집 실패와 백업 경고가 Slack으로 오지 않습니다.
+   - 같은 이름이 두 번 있는지 확인합니다. 아무것도 나오지 않아야 합니다.
 
-5. `.streamlit/secrets.toml`을 만듭니다(setup.md 1절). `redirect_uri`와 Slack 앱의 Redirect URL은 `https://<MEETING_PUBLIC_HOST>/oauth2callback`입니다. 컨테이너의 앱 계정(UID 10001)만 읽게 합니다.
+     ```bash
+     sudo grep -oE '^[A-Z_]+=' .env | sort | uniq -d
+     ```
+
+   - 나중에 `.env`를 고치면 `sudo docker compose up -d`를 다시 실행해야 적용됩니다.
+
+5. `.streamlit/secrets.toml`을 만듭니다(setup.md 1절). `redirect_uri`와 Slack 앱의 Redirect URL은 `https://<MEETING_PUBLIC_HOST>/oauth2callback`입니다. `cookie_secret`에는 아래 첫 명령의 결과를 넣습니다. 마지막 명령은 컨테이너의 앱 계정(UID 10001)만 읽게 합니다.
+
+   ```bash
+   openssl rand -hex 32
+   ```
+
+   ```bash
+   sudo cp .streamlit/secrets.toml.example .streamlit/secrets.toml && sudo nano .streamlit/secrets.toml
+   ```
 
    ```bash
    sudo chown 10001 .streamlit/secrets.toml && sudo chmod 400 .streamlit/secrets.toml
@@ -160,25 +179,36 @@ sudo docker compose up -d
 1. 회사에서 `https://<MEETING_PUBLIC_HOST>`를 열어 로그인합니다.
 2. **휴대전화 데이터처럼 회사 밖 네트워크에서는 열리지 않아야 합니다.** 꼭 확인하세요.
 3. 인증서 오류가 나면 `sudo docker compose logs caddy`를 봅니다. 대개 A 레코드가 다르거나 80 포트가 막힌 경우입니다.
-4. 관리 화면에서 채널을 켠 뒤 한 번 직접 수집해 봅니다.
+4. 수집할 Slack 채널에 봇을 초대하고, 관리 화면에서 **Slack 채널 목록 새로고침**을 누른 뒤 채널을 켭니다.
+5. 9절의 **DB 백업 켜기**를 먼저 하고, 한 번 직접 수집해 봅니다. 백업이 없으면 `warning`과 함께 "DB 백업 파일이 없습니다"가 나옵니다.
 
    ```bash
    sudo docker compose exec scheduler python -m meeting daily
    ```
 
-일정, 알림, 자동 실행 기록, 2주 확인은 setup.md 14절과 같습니다. 명령에서 `-f compose.prod.yml`은 빼고 쓰세요.
+일정, 알림, 자동 실행 기록, 2주 확인은 setup.md 14절과 같습니다. 명령에서 `-f compose.prod.yml`은 빼고, 앞에 `sudo`를 붙여 쓰세요.
 
 ## 8. 사내 LLM 연결 (WireGuard)
 
 GPU 서버가 VM으로 먼저 연결하므로 사내 방화벽에 들어오는 포트를 열 필요가 없습니다. 나가는 UDP 51820이 막혀 있으면 네트워크 담당자에게 요청하세요.
 
-1. 양쪽에 `wireguard`를 설치하고 각각 키를 만듭니다. 개인 키는 그 서버 밖으로 옮기지 않습니다.
+1. VM과 GPU 서버 **양쪽에서** 설치하고 키를 만듭니다(Ubuntu 기준). 두 번째 명령이 보여주는 값이 그 서버의 **공개 키**입니다. 상대 서버 설정에 넣으니 적어 두세요.
+
+   ```bash
+   sudo apt-get update && sudo apt-get install -y wireguard
+   ```
 
    ```bash
    wg genkey | sudo tee /etc/wireguard/private.key | wg pubkey && sudo chmod 600 /etc/wireguard/private.key
    ```
 
-2. VM의 `/etc/wireguard/wg0.conf`
+   **개인 키**는 아래로 봅니다. 그 서버의 설정 파일에만 넣고 밖으로 옮기지 않습니다.
+
+   ```bash
+   sudo cat /etc/wireguard/private.key
+   ```
+
+2. VM에서 `sudo nano /etc/wireguard/wg0.conf`로 아래 내용을 넣습니다.
 
    ```ini
    [Interface]
@@ -191,7 +221,7 @@ GPU 서버가 VM으로 먼저 연결하므로 사내 방화벽에 들어오는 �
    AllowedIPs = 10.66.0.2/32
    ```
 
-3. GPU 서버의 `/etc/wireguard/wg0.conf`
+3. GPU 서버에서도 `sudo nano /etc/wireguard/wg0.conf`로 아래 내용을 넣습니다.
 
    ```ini
    [Interface]
@@ -208,7 +238,17 @@ GPU 서버가 VM으로 먼저 연결하므로 사내 방화벽에 들어오는 �
 
 4. 양쪽에서 `sudo chmod 600 /etc/wireguard/wg0.conf` 뒤 `sudo systemctl enable --now wg-quick@wg0`을 실행합니다. `10.66.0.x`가 사내에서 이미 쓰는 대역이면 다른 사설 대역으로 바꾸세요.
 5. GPU 서버의 방화벽에서 `10.66.0.1`은 vLLM 포트(8000)에만 접속하게 합니다. VM이 뚫려도 사내의 다른 곳으로 가지 못하게 하기 위해서입니다. vLLM은 `--api-key`를 켜 둡니다.
-6. `.env`에 `MEETING_LLM_BASE_URL=http://10.66.0.2:8000/v1`을 넣고 `up -d`를 다시 실행한 뒤 확인합니다.
+6. `.env`의 아래 줄을 고칩니다. 모델 이름과 키는 GPU 서버의 vLLM 설정과 같아야 합니다(setup.md 7절).
+
+   ```
+   MEETING_LLM_BASE_URL=http://10.66.0.2:8000/v1
+   MEETING_LLM_MODEL=<vLLM에 올린 모델 이름>
+   MEETING_LLM_API_KEY=<vLLM --api-key 값>
+   ```
+
+   ```bash
+   sudo docker compose up -d
+   ```
 
    ```bash
    sudo docker compose exec scheduler python -m meeting digest --no-publish
@@ -237,6 +277,26 @@ sudo systemctl start meeting-backup.service && sudo ls -l backups
 ```
 
 실패하면 `sudo journalctl -u meeting-backup.service`를 봅니다. 최근 24시간 안에 만든 백업이 없으면 매일 작업이 운영 채널로 알립니다.
+
+### 백업을 사내로 옮기기
+
+서비스를 그만두거나 체험이 끝나기 전에 합니다. 백업 파일은 root만 읽을 수 있어서 먼저 내 폴더로 복사합니다.
+
+```bash
+sudo systemctl start meeting-backup.service && sudo sh -c 'cp "$(ls -t backups/meeting-*.sql.gz | head -1)" /tmp/meeting-export.sql.gz' && sudo mv /tmp/meeting-export.sql.gz ~/ && sudo chown "$USER" ~/meeting-export.sql.gz && gunzip -t ~/meeting-export.sql.gz && echo OK
+```
+
+`OK`가 나오면 SSH 창 위쪽의 **파일 다운로드**에 `meeting-export.sql.gz`를 입력해 받습니다. Cloud Shell로 접속했다면 Cloud Shell에서 아래를 실행한 뒤 Cloud Shell의 **다운로드** 메뉴로 받습니다.
+
+```bash
+gcloud compute scp meeting-vm:meeting-export.sql.gz . --zone=<VM 영역> --tunnel-through-iap
+```
+
+받은 파일이 열리는지 확인한 뒤 VM과 Cloud Shell의 사본을 지웁니다. 받은 파일은 접근이 제한된 곳에 두세요.
+
+```bash
+rm ~/meeting-export.sql.gz
+```
 
 ### 스냅샷 켜기
 
@@ -291,13 +351,25 @@ sudo docker rm -fv restore-test
    ```
 
 2. 지금 상태도 한 번 백업해 둡니다: `sudo systemctl start meeting-backup.service`. DB가 고장 나 실패하면 건너뜁니다.
-3. 되돌릴 백업을 넣습니다. 같은 이름의 표를 지우고 백업 내용으로 다시 만듭니다.
+3. 되돌릴 파일이 온전한지 확인합니다. **`OK`가 나오지 않으면 멈추고** 다른 백업을 고르세요.
+
+   ```bash
+   sudo gunzip -t backups/<백업 파일> && echo OK
+   ```
+
+4. **지금 DB를 비웁니다. 되돌릴 수 없습니다.** 비우지 않으면 백업 뒤에 새 버전이 만든 표가 남아 6번이 실패할 수 있습니다.
+
+   ```bash
+   sudo docker compose exec mysql sh -c 'MYSQL_PWD="$MYSQL_PASSWORD" mysql -umeeting -e "DROP DATABASE meeting; CREATE DATABASE meeting"'
+   ```
+
+5. 백업을 넣습니다.
 
    ```bash
    sudo sh -c 'gunzip -c backups/<백업 파일> | docker compose exec -T mysql sh -c "MYSQL_PWD=\$MYSQL_PASSWORD mysql -umeeting meeting"'
    ```
 
-4. 스키마를 맞추고 다시 켭니다.
+6. 스키마를 맞추고 다시 켭니다.
 
    ```bash
    sudo docker compose --profile tools run --rm migrate && sudo docker compose up -d && sudo systemctl start meeting-backup.timer
@@ -325,8 +397,8 @@ free -h && sudo docker stats --no-stream
 
 `available`이 300MB 아래로 자주 내려가거나 컨테이너가 자꾸 다시 시작하면, VM을 **중지 → 수정 → 머신 유형**에서 `e2-standard-2`(8GB)로 올리고 다시 시작합니다. 요금이 올라갑니다. 4GB로 충분한지는 **확인 필요**입니다.
 
-**새 버전 올리기**
+**새 버전 올리기** (먼저 백업하고, 실패하면 거기서 멈춥니다)
 
 ```bash
-sudo git pull && sudo docker compose build && sudo docker compose --profile tools run --rm migrate && sudo docker compose up -d
+sudo systemctl start meeting-backup.service && sudo git pull && sudo docker compose build && sudo docker compose --profile tools run --rm migrate && sudo docker compose up -d
 ```

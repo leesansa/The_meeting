@@ -1,5 +1,5 @@
 #!/bin/bash
-# 외부 MySQL을 한 번 덤프해 압축 파일로 남긴다 (docs/oracle-cloud.md 8절).
+# MySQL을 한 번 덤프해 압축 파일로 남긴다 (docs/google-cloud.md 9절).
 # 끝까지 받은 덤프만 정식 이름을 얻고, 그 뒤에만 오래된 백업을 지운다.
 set -uo pipefail
 umask 077

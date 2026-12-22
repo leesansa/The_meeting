@@ -1,4 +1,4 @@
-"""백업이 끊겼는지 확인한다. 백업 파일은 deploy/oracle/backup.sh가 만들고, 여기서는 내용을 읽지 않는다."""
+"""백업이 끊겼는지 확인한다. 백업 파일은 deploy/backup.sh가 만들고, 여기서는 내용을 읽지 않는다."""
 from datetime import UTC, datetime
 from pathlib import Path
 

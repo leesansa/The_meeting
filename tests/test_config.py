@@ -30,7 +30,7 @@ def test_missing_db_settings_is_a_clear_error():
         Settings(_env_file=None)
 
 
-# --- Oracle Cloud 배포: DB 연결 암호화 ---
+# --- DB 연결 암호화 ---
 def test_require_tls_is_added_to_url():
     s = Settings(db_host="10.0.1.5", db_user="meeting", db_password="p@ss", db_require_tls=True, _env_file=None)
     url = make_url(s.database_url)

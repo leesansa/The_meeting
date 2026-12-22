@@ -236,7 +236,7 @@ Notion은 채팅이 아니라서 **페이지 댓글**과 **페이지 생성·수
 
 ## 14. 운영 배포와 자동 실행
 
-> Oracle Cloud(VM + 무료 MySQL)에 배포한다면 [oracle-cloud.md](oracle-cloud.md)를 따르세요. 아래의 일정, 보관 기간, 확인 방법은 똑같이 적용됩니다.
+> Google Cloud VM에 배포한다면 [google-cloud.md](google-cloud.md)를 따르세요. HTTPS와 매일 백업이 포함됩니다. 아래의 일정, 보관 기간, 확인 방법은 똑같이 적용됩니다.
 
 사내 서버(또는 사내 클라우드 VM) 1대에 `mysql`, `webapp`(조회 화면), `scheduler`(자동 실행) 컨테이너를 띄웁니다. 사내 LLM(vLLM)은 7절대로 GPU 서버에 따로 둡니다.
 

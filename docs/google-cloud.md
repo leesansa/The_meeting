@@ -113,6 +113,7 @@
    COMPOSE_FILE=compose.prod.yml:compose.cloud.yml
    MEETING_PUBLIC_HOST=meeting.example.com
    MEETING_SLACK_BOT_TOKEN=<xoxb-로 시작하는 토큰>
+   MEETING_SLACK_WORKSPACE_DOMAIN=<회사 Slack 주소의 .slack.com 앞부분>
    MEETING_SLACK_TEAM_ID=<T로 시작하는 워크스페이스 ID>
    MEETING_ADMIN_EMAILS='["<본인 회사 이메일>"]'
    MEETING_OPS_SLACK_CHANNEL=<운영 채널 ID>
@@ -121,6 +122,7 @@
    ```
 
    - **관리자 이메일이 틀리면 아무도 관리 화면에 들어갈 수 없습니다.** Slack 계정의 이메일과 같아야 합니다.
+   - **Slack 주소**가 `https://acme.slack.com`이면 `acme`만 넣습니다. 틀려도 오류가 나지 않고, 모은 메시지의 원문 링크가 모두 엉뚱한 곳을 가리킵니다.
    - 비밀번호는 작은따옴표로 감쌉니다. 그러지 않으면 `$`가 변수로 읽힙니다. 비밀번호 안에 작은따옴표(`'`)는 쓰지 마세요. 두 비밀번호는 서로 다르게 하고, **처음 실행한 뒤에는 `.env`만 고쳐서는 바뀌지 않습니다.**
    - 운영 채널은 setup.md 14절 2번대로 준비합니다(`chat:write` 권한과 봇 초대). 비워 두면 수집 실패와 백업 경고가 Slack으로 오지 않습니다.
    - 같은 이름이 두 번 있는지 확인합니다. 아무것도 나오지 않아야 합니다.

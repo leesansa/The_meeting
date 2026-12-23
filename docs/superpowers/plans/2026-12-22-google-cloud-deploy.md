@@ -10,7 +10,7 @@
 
 **Spec:** `docs/superpowers/specs/2026-12-20-meeting-pipeline-design.md` (3장, 6장에 2026-12-22 결정 반영)
 
-**이전 계획:** `2026-12-22-oracle-cloud-deploy.md`를 대신한다. Oracle은 무료 VM 자리가 없어 그만뒀다. 그 계획으로 만든 [PR #7](https://github.com/leesansa/The_meeting/pull/7)은 아직 병합하지 않았으므로, 같은 PR을 이 계획의 내용으로 바꾼다.
+**이전 계획:** Oracle Cloud 계획(지금은 지웠고 git 기록에 있음)을 대신한다. Oracle은 무료 VM 자리가 없어 그만뒀다. 그 계획으로 만든 [PR #7](https://github.com/leesansa/The_meeting/pull/7)은 아직 병합하지 않았으므로, 같은 PR을 이 계획의 내용으로 바꾼다.
 
 ```
 직원 브라우저 ──HTTPS(회사 IP만)──▶ caddy ─▶ webapp ─┐

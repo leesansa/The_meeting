@@ -9,13 +9,20 @@
 사내 GPU 서버(vLLM) ──WireGuard──▶  scheduler(요약)   └─◀ backup(매일 02:30)
 ```
 
-> 이 안내는 실제 Google Cloud 계정에서 돌려 보지 않고 작성했습니다. 콘솔 메뉴 이름은 다를 수 있고, 확인하지 못한 내용은 **확인 필요**로 표시했습니다. 표에 없는 항목은 기본값 그대로 두세요.
+> 2026-12-23에 이 순서로 실제 VM에 설치해 HTTPS, Slack 로그인, 수집, 한국어 검색(MySQL 8.4), Slack 알림이 되는 것을 확인했습니다. 스냅샷, 복구 연습, WireGuard와 사내 LLM 연결은 아직 해 보지 않았고, 확인하지 못한 내용은 **확인 필요**로 표시했습니다. 콘솔 메뉴 이름은 조금 다를 수 있습니다. 표에 없는 항목은 기본값 그대로 두세요.
+
+**명령을 실행하는 곳이 두 군데입니다.** 줄 맨 앞을 보고 구분하세요. 둘을 헷갈리면 VM이 아니라 Cloud Shell에 설치하게 됩니다.
+
+| 줄 앞 | 어디 | 실행하는 것 |
+|---|---|---|
+| `...@cloudshell` | Cloud Shell (내 컴퓨터 대신 쓰는 임시 터미널) | `gcloud`로 시작하는 명령 |
+| `...@meeting-vm` | VM (시스템이 실제로 도는 서버) | `docker`, `/opt/the-meeting`이 들어간 명령 |
 
 ## 1. 시작 전 확인
 
 - [ ] **보안·개인정보 담당자 승인.** 서울에 저장해도 회사 밖 클라우드입니다. **승인 전에는 시험용 Slack 워크스페이스만 연결하세요.**
-- [ ] **회사 공인 IP.** 고정 IP여야 합니다. 회사 컴퓨터에서 "내 IP"를 검색하면 나옵니다.
-- [ ] **도메인.** 조회 화면 주소(예: `meeting.example.com`)로 씁니다. Slack 로그인은 HTTPS 주소만 받습니다.
+- [ ] **회사 공인 IP.** 고정 IP여야 합니다. 회사 컴퓨터에서 [api.ipify.org](https://api.ipify.org)를 열면 IPv4 주소가 나옵니다. IP가 바뀌면 화면이 열리지 않으니 3절의 규칙을 고치세요.
+- [ ] **도메인.** 조회 화면 주소(예: `meeting.example.com`)로 씁니다. Slack 로그인은 HTTPS 주소만 받습니다. 도메인이 아직 없으면 **시험할 때만** `<VM IP의 점을 -로 바꾼 값>.sslip.io`(예: `203-0-113-10.sslip.io`)를 쓸 수 있습니다. IP를 주소처럼 쓰게 해 주는 외부 무료 서비스이고 A 레코드가 필요 없습니다.
 - [ ] **요금.** [요금 계산기](https://cloud.google.com/products/calculator)에서 서울, `e2-medium`, 디스크 30GB, 스냅샷을 넣어 확인합니다. 고정 외부 IP에도 요금이 붙습니다.
 
 **체험은 $300 또는 90일 중 먼저 오는 때 끝납니다.** 그때까지 유료 계정으로 전환하지 않으면 VM이 멈추고, 30일 유예 뒤 **데이터가 삭제됩니다.** 가입한 날 달력에 두 가지를 적어 두세요.
@@ -39,6 +46,10 @@
 | 리전 | **asia-northeast3 (서울)** |
 
 4. 도메인의 **A 레코드**를 이 IP로 지정합니다.
+
+**이후 모든 화면과 명령에서 같은 프로젝트를 고르세요.** 콘솔 맨 위의 프로젝트와 Cloud Shell의 프로젝트가 다를 수 있습니다. `gcloud` 명령에는 `--project=<프로젝트 ID>`를 붙이면 안전합니다. ID는 `gcloud projects list`의 맨 왼쪽 값입니다.
+
+**외부 IP를 고를 수 없다면** 조직 정책이 막고 있는 것입니다. 조직 관리자가 **IAM 및 관리자 → 조직 정책**에서 **이 프로젝트를 고른 채** `constraints/compute.vmExternalIpAccess`를 재정의해 허용해야 합니다. 조직을 고른 채로 바꾸면 회사 전체에 적용됩니다.
 
 ## 3. 방화벽
 
@@ -66,15 +77,15 @@
 | 머신 구성 | 이름 | `meeting-vm` |
 | | 리전 / 영역 | **asia-northeast3 (서울)** / 아무거나 |
 | | 시리즈 / 머신 유형 | **E2** / **공유 코어 → e2-medium** (vCPU 2개, 4GB) |
-| OS 및 스토리지 | 운영체제 (**변경**을 누름) | **Ubuntu** / **Ubuntu 24.04 LTS** 중 **x86/64**. Minimal과 Pro는 아님 |
+| OS 및 스토리지 | 운영체제 (**변경**을 누름) | **Ubuntu** / **Ubuntu 24.04 LTS** 중 **x86/64**. 기본으로 더 새 버전이 골라져 있을 수 있습니다. Minimal과 Pro는 아님 |
 | | 부팅 디스크 | **균형 있는 영구 디스크**, **30GB** |
 | 데이터 보호 | 백업 | 스냅샷 일정은 9절에서 만드니 **백업 없음** |
 | 네트워킹 | 방화벽의 **HTTP / HTTPS 트래픽 허용** | **둘 다 체크하지 않음** |
 | | 네트워크 태그 | `meeting` |
 | | 네트워크 인터페이스 → 외부 IPv4 주소 | **meeting-ip** |
 | 보안 | 서비스 계정 | **서비스 계정 없음** |
-| 고급 | VM 프로비저닝 모델 | **표준**. 스팟은 Google이 도중에 끌 수 있습니다 |
-| | 삭제 보호 | **체크** |
+| 고급 | 삭제 보호 | **체크** |
+| | VM 프로비저닝 모델 (보이면) | **표준**(기본값). 스팟은 Google이 도중에 끌 수 있습니다 |
 
 **"HTTPS 트래픽 허용"을 체크하면 조회 화면이 회사 밖에도 열립니다.** 방화벽은 3절의 규칙만 씁니다.
 
@@ -87,8 +98,10 @@
    열리지 않으면 콘솔 오른쪽 위의 **Cloud Shell**에서 아래를 실행합니다. 공인 IP가 있는 VM은 SSH 버튼이 IAP를 거치지 않아 막힐 수 있습니다.
 
    ```bash
-   gcloud compute ssh meeting-vm --zone=<VM 영역> --tunnel-through-iap
+   gcloud compute ssh meeting-vm --project=<프로젝트 ID> --zone=<VM 영역> --tunnel-through-iap
    ```
+
+   줄 앞이 `...@meeting-vm`으로 바뀌어야 VM에 들어간 것입니다. **아래부터는 모두 VM 안에서** 실행합니다.
 
 2. [Docker 공식 안내](https://docs.docker.com/engine/install/ubuntu/)의 **Install using the apt repository**대로 Docker Engine과 Compose를 설치합니다.
 3. 저장소를 `/opt/the-meeting`에 받습니다. 백업 타이머가 이 경로를 씁니다. **이후 명령은 모두 이 폴더에서 실행합니다.**
@@ -114,7 +127,7 @@
    MEETING_PUBLIC_HOST=meeting.example.com
    MEETING_SLACK_BOT_TOKEN=<xoxb-로 시작하는 토큰>
    MEETING_SLACK_WORKSPACE_DOMAIN=<회사 Slack 주소의 .slack.com 앞부분>
-   MEETING_SLACK_TEAM_ID=<T로 시작하는 워크스페이스 ID>
+   MEETING_SLACK_TEAM_ID=<T로 시작하는 워크스페이스 ID만. 뒤의 /C...는 채널 ID>
    MEETING_ADMIN_EMAILS='["<본인 회사 이메일>"]'
    MEETING_OPS_SLACK_CHANNEL=<운영 채널 ID>
    MYSQL_ROOT_PASSWORD='<DB 관리자 비밀번호>'
@@ -123,6 +136,13 @@
 
    - **관리자 이메일이 틀리면 아무도 관리 화면에 들어갈 수 없습니다.** Slack 계정의 이메일과 같아야 합니다.
    - **Slack 주소**가 `https://acme.slack.com`이면 `acme`만 넣습니다. 틀려도 오류가 나지 않고, 모은 메시지의 원문 링크가 모두 엉뚱한 곳을 가리킵니다.
+   - nano에서 붙여넣기가 안 되면 아래처럼 넣을 수 있습니다. 토큰은 화면에 보이지 않는 것이 정상입니다.
+
+     ```bash
+     read -rsp "Slack 토큰: " V; echo; sudo sed -i "s|^MEETING_SLACK_BOT_TOKEN=.*|MEETING_SLACK_BOT_TOKEN=$V|" .env; unset V
+     ```
+
+   - `key cannot contain a space` 오류는 설명 줄 앞의 `#`이 지워진 것입니다.
    - 비밀번호는 작은따옴표로 감쌉니다. 그러지 않으면 `$`가 변수로 읽힙니다. 비밀번호 안에 작은따옴표(`'`)는 쓰지 마세요. 두 비밀번호는 서로 다르게 하고, **처음 실행한 뒤에는 `.env`만 고쳐서는 바뀌지 않습니다.**
    - 운영 채널은 setup.md 14절 2번대로 준비합니다(`chat:write` 권한과 봇 초대). 비워 두면 수집 실패와 백업 경고가 Slack으로 오지 않습니다.
    - 같은 이름이 두 번 있는지 확인합니다. 아무것도 나오지 않아야 합니다.
@@ -133,7 +153,7 @@
 
    - 나중에 `.env`를 고치면 `sudo docker compose up -d`를 다시 실행해야 적용됩니다.
 
-5. `.streamlit/secrets.toml`을 만듭니다(setup.md 1절). `redirect_uri`와 Slack 앱의 Redirect URL은 `https://<MEETING_PUBLIC_HOST>/oauth2callback`입니다. `cookie_secret`에는 아래 첫 명령의 결과를 넣습니다. 마지막 명령은 컨테이너의 앱 계정(UID 10001)만 읽게 합니다.
+5. `.streamlit/secrets.toml`을 만듭니다(setup.md 1절). `redirect_uri`와 Slack 앱의 Redirect URL은 `https://<MEETING_PUBLIC_HOST>/oauth2callback`입니다. `client_id`는 `숫자.숫자` 모양의 **Client ID**입니다. 바로 옆에 있는 `A`로 시작하는 App ID가 아닙니다. `cookie_secret`에는 아래 첫 명령의 결과를 넣습니다. 마지막 명령은 컨테이너의 앱 계정(UID 10001)만 읽게 합니다.
 
    ```bash
    openssl rand -hex 32
@@ -187,6 +207,20 @@ sudo docker compose up -d
    ```bash
    sudo docker compose exec scheduler python -m meeting daily
    ```
+
+**화면이 열리지 않거나 로그인이 안 되면**
+
+| 보이는 것 | 원인 |
+|---|---|
+| 연결 시간 초과 | 지금 인터넷의 IP가 `meeting-https` 규칙의 IP와 다르거나, 규칙이 다른 프로젝트에 있음 |
+| Slack의 "결함이 있습니다" 화면 | `client_id`에 App ID를 넣음 |
+| `redirect_uri did not match` | Slack 앱에 Redirect URL을 추가하고 **Save URLs**를 누르지 않았거나 주소가 다름 |
+| "회사 Slack 워크스페이스 계정으로만…" | `MEETING_SLACK_TEAM_ID`가 다름 |
+| "권한이 없습니다" | `MEETING_ADMIN_EMAILS`가 Slack 계정의 이메일과 다름 |
+
+`.streamlit/secrets.toml`을 고친 뒤에는 `sudo docker compose up -d --force-recreate webapp`을 실행해야 적용됩니다.
+
+**사내 LLM이 아직 없으면** `.env`의 `MEETING_SCHEDULE_DIGEST_CRON=`을 비우고 `sudo docker compose up -d`를 실행하세요. 수집과 조회만 쓰고, 금요일마다 실패 알림이 오지 않습니다.
 
 일정, 알림, 자동 실행 기록, 2주 확인은 setup.md 14절과 같습니다. 명령에서 `-f compose.prod.yml`은 빼고, 앞에 `sudo`를 붙여 쓰세요.
 

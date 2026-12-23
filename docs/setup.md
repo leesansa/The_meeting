@@ -7,8 +7,10 @@
    - `channels:read` (공개 채널 목록)
    - `channels:history` (공개 채널 메시지)
    - `users:read`, `users:read.email` (작성자 이름과 이메일)
+
+   같은 화면의 **User Token Scopes**에 넣으면 안 됩니다. 나중에 권한을 추가하면 **Reinstall to Workspace**를 눌러야 적용됩니다.
 3. **Install to Workspace** 후 `xoxb-` 로 시작하는 Bot Token을 `.env` 의 `MEETING_SLACK_BOT_TOKEN` 에 넣습니다. 워크스페이스 주소가 `https://acme.slack.com` 이면 `MEETING_SLACK_WORKSPACE_DOMAIN` 에 `acme` 를 넣습니다. 원문 링크를 만드는 데 쓰이고, 틀려도 오류가 나지 않으니 꼭 확인하세요.
-4. 로그인용: `.env` 의 `MEETING_SLACK_TEAM_ID` 에 회사 워크스페이스 ID(T로 시작)를 넣습니다. 다른 워크스페이스 계정이나 이메일 인증이 안 된 계정은 로그인이 거부됩니다. 이어서 **OpenID Connect → Redirect URLs** 에 조회 화면 주소 + `/oauth2callback` 을 등록하고, **Basic Information** 의 Client ID / Client Secret 을 `.streamlit/secrets.toml` 에 넣습니다 (`.streamlit/secrets.toml.example` 참고).
+4. 로그인용: `.env` 의 `MEETING_SLACK_TEAM_ID` 에 회사 워크스페이스 ID(T로 시작)를 넣습니다. 브라우저 주소 `app.slack.com/client/T.../C...`에서 `T...`만 복사합니다. 다른 워크스페이스 계정이나 이메일 인증이 안 된 계정은 로그인이 거부됩니다. 이어서 **OAuth & Permissions → Redirect URLs** 에 조회 화면 주소 + `/oauth2callback` 을 추가한 뒤 **Save URLs** 를 누르고, **Basic Information** 의 Client ID(`숫자.숫자` 모양, App ID가 아님) / Client Secret 을 `.streamlit/secrets.toml` 에 넣습니다 (`.streamlit/secrets.toml.example` 참고).
 5. 수집할 채널마다 `/invite @앱이름` 으로 봇을 초대합니다.
 6. 수집하는 채널에는 **"이 채널은 회의 자료용으로 수집됩니다"** 라는 안내를 고정 메시지로 남깁니다.
 
@@ -282,6 +284,7 @@ Notion은 채팅이 아니라서 **페이지 댓글**과 **페이지 생성·수
 | 주간 작업 | 금요일 16:00 (`MEETING_SCHEDULE_DIGEST_CRON`) | 이번 주 자료를 만들어 Notion에 게시합니다 |
 
 - 일정은 cron 형식(`분 시 일 월 요일`)으로 바꿀 수 있습니다. 요일은 숫자 대신 `mon`~`sun` 이름으로 씁니다(숫자는 거부됩니다). 예: 월요일 오전 회의라면 `MEETING_SCHEDULE_DIGEST_CRON=0 8 * * mon`. 이때는 월요일 0시부터 8시까지의 대화만 들어가므로 지난주 자료는 `digest --week <지난주 월요일>`로 만드세요.
+- 주간 자료를 쓰지 않으려면 `MEETING_SCHEDULE_DIGEST_CRON=`을 비워 둡니다. 매일 작업은 그대로 돕니다.
 - 사내 LLM 서버가 꺼져 있으면 자료를 미루고 60분마다 같은 주로 다시 시도합니다(최대 3번, `MEETING_DIGEST_RETRY_MINUTES`, `MEETING_DIGEST_MAX_RETRIES`). 재시도해도 첫 실행 시각까지의 대화로 만듭니다. 모두 실패하면 운영 채널로 알립니다. 외부 API로 대신 보내지 않습니다.
 - 알림에는 플랫폼, 채널 이름, 오류, 건수만 들어갑니다. 대화 내용은 넣지 않습니다.
 - 스케줄러 컨테이너는 **1개만** 띄웁니다. 2개를 띄우면 같은 작업이 두 번 돕니다.
@@ -296,7 +299,7 @@ Notion은 채팅이 아니라서 **페이지 댓글**과 **페이지 생성·수
 - 관리 화면 맨 아래 **자동 실행 기록**에 매일 작업과 주간 작업의 결과가 남습니다.
 - 아래 경우에는 같은 곳에 경고가 뜹니다. 스케줄러가 멈추면 알림을 보낼 주체가 없으므로, 이 경고가 유일한 신호입니다.
   - 매일 수집이 26시간 넘게 성공하지 않음
-  - 주간 작업이 8일 넘게 실행되지 않음
+  - 주간 작업이 8일 넘게 실행되지 않음 (주간 자료를 꺼 두었으면 확인하지 않음)
   - 6시간 넘게 끝나지 않은 작업이 있음
 - 스케줄러가 꺼져 있던 동안 놓친 실행은 따라잡지 않습니다. 다시 켠 뒤 `daily`나 `digest` 명령으로 직접 돌리세요.
 - **2주 연속 자동 실행 확인(5단계 완료 기준)**: 운영 시작 후 2주 동안 손대지 않고, 자동 실행 기록에 매일 작업이 14번(`ok` 또는 `warning`), 금요일 주간 작업이 2번 남았는지 봅니다. `warning`이면 운영 채널 알림에 어느 채널이 왜 실패했는지 나옵니다.

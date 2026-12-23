@@ -3,7 +3,7 @@ from datetime import UTC, date, datetime, timedelta
 from sqlalchemy import func, select
 
 from meeting import jobs
-from meeting.channels import set_channel_enabled, sync_channels
+from meeting.channels import apply_channel_toggle, sync_channels
 from meeting.config import Settings
 from meeting.db.tables import channels, messages
 from meeting.digest.runner import DigestResult
@@ -47,7 +47,7 @@ def _channel(sessions, platform, ext, name):
     with sessions.begin() as s:
         sync_channels(s, platform, [ChannelInfo(ext, name)])
         cid = s.scalar(select(channels.c.id).where(channels.c.external_id == ext))
-        set_channel_enabled(s, cid, True)
+        apply_channel_toggle(s, cid, expected=False, enabled=True)
 
 
 def _old_message(sessions):
@@ -173,8 +173,9 @@ def test_digest_job_unexpected_error_is_failed(sessions, monkeypatch):
 
 
 def test_week_of_uses_korea_time():
-    assert jobs.week_of(datetime(2026, 12, 20, 16, 0, tzinfo=UTC)) == date(2026, 12, 21)
-    assert jobs.week_of(datetime(2026, 12, 19, 3, 0, tzinfo=UTC)) == date(2026, 12, 14)
+    from meeting.digest.runner import week_of
+    assert week_of(datetime(2026, 12, 20, 16, 0, tzinfo=UTC)) == date(2026, 12, 21)
+    assert week_of(datetime(2026, 12, 19, 3, 0, tzinfo=UTC)) == date(2026, 12, 14)
 
 
 def test_daily_job_platform_with_all_channels_failing_is_failed(sessions):

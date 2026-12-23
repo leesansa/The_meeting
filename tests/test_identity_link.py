@@ -1,7 +1,7 @@
-from datetime import UTC, date, datetime
+from datetime import date, datetime
 
 import pytest
-from sqlalchemy import func, select
+from sqlalchemy import select
 
 from meeting.auth import Role
 from meeting.db.tables import access_log, channels, identities, messages, people

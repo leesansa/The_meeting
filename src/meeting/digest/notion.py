@@ -10,19 +10,17 @@ TITLE_PROPERTY = "이름"
 WEEK_PROPERTY = "주 시작"
 BATCH = 100
 
+
 class NotionPublisher:
     def __init__(self, client, database_id: str, sleep=time.sleep, min_interval_s: float = 0.35):
         self._client = client
         self._db = database_id
-        self._caller = NotionCaller(sleep=sleep, min_interval_s=min_interval_s)
+        self._call = NotionCaller(sleep=sleep, min_interval_s=min_interval_s).call
 
     @classmethod
     def from_settings(cls, s) -> "NotionPublisher":
         from meeting.notion_api import make_client
         return cls(make_client(s.notion_token), s.notion_digest_database_id)
-
-    def _call(self, fn, *, idempotent: bool = True, **kwargs):
-        return self._caller.call(fn, idempotent=idempotent, **kwargs)
 
     @staticmethod
     def _properties(title: str, week_start: date) -> dict:

@@ -1,8 +1,7 @@
 """스레드 요약을 비슷한 주제끼리 묶는다 (설계 5.4.1 2단계)."""
-import json
 from dataclasses import dataclass
 
-from meeting.digest.summarize import ThreadSummary, parse_json_object
+from meeting.digest.summarize import ThreadSummary, ask_json, list_field
 from meeting.llm import LLMClient
 
 TOPIC_SYSTEM_PROMPT = """당신은 사내 주간 회의 자료 작성을 돕는 보조입니다.
@@ -16,8 +15,6 @@ TOPIC_SYSTEM_PROMPT = """당신은 사내 주간 회의 자료 작성을 돕는 
 
 형식:
 {"topics": [{"title": "주제 제목", "summary": "주제 요약", "threads": ["T1", "T3"]}]}"""
-
-RETRY_SUFFIX = "\n\n반드시 위 형식의 JSON 객체 하나만 출력하세요."
 
 
 @dataclass(frozen=True)
@@ -49,17 +46,6 @@ def _batches(lines: list[str], max_chars: int) -> list[list[str]]:
     return out
 
 
-def _ask(llm: LLMClient, user: str) -> list | None:
-    for prompt in (user, user + RETRY_SUFFIX):
-        try:
-            topics = parse_json_object(llm.complete(TOPIC_SYSTEM_PROMPT, prompt)).get("topics")
-        except (ValueError, json.JSONDecodeError):
-            continue
-        if isinstance(topics, list):
-            return topics
-    return None
-
-
 def group_topics(llm: LLMClient, summaries: list[ThreadSummary], max_chars: int = 6000) -> list[Topic]:
     if len(summaries) <= 1:
         return [_own_topic(s) for s in summaries]
@@ -69,14 +55,12 @@ def group_topics(llm: LLMClient, summaries: list[ThreadSummary], max_chars: int 
     topics: list[Topic] = []
     assigned: set[str] = set()
     for batch in _batches(lines, max_chars):
-        raw_topics = _ask(llm, "\n".join(batch))
-        if raw_topics is None:
-            continue
-        for raw in raw_topics:
+        data = ask_json(llm, TOPIC_SYSTEM_PROMPT, "\n".join(batch), lambda d: isinstance(d.get("topics"), list))
+        for raw in data["topics"] if data else []:
             if not isinstance(raw, dict):
                 continue
             keys = []
-            for label in raw.get("threads") or []:
+            for label in list_field(raw, "threads"):
                 s = by_label.get(str(label).strip())
                 if s and s.thread_key not in assigned:
                     assigned.add(s.thread_key)

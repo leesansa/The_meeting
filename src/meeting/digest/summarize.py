@@ -1,6 +1,7 @@
 """스레드별 요약 (설계 5.4.1 1단계). 근거 메시지 ID가 맞지 않는 항목은 버린다."""
 import json
 import re
+from collections.abc import Callable
 from dataclasses import dataclass
 
 from meeting.digest.threads import Thread, chunk_thread, thread_text
@@ -62,6 +63,20 @@ def parse_json_object(text: str) -> dict:
     return value
 
 
+def ask_json(llm: LLMClient, system: str, user: str, accept: Callable[[dict], bool]) -> dict | None:
+    """JSON 객체로 답을 받는다. 형식이 틀리면 한 번 더 묻고, 그래도 틀리면 None."""
+    for prompt in (user, user + RETRY_SUFFIX):
+        try:
+            data = parse_json_object(llm.complete(system, prompt))
+        except LLMRequestError:
+            return None  # 이 요청만 거절됨(예: 입력 한도 초과). 다시 보내도 같다.
+        except ValueError:  # JSONDecodeError 포함
+            continue
+        if accept(data):
+            return data
+    return None
+
+
 def _norm_refs(raw) -> tuple[str, ...] | None:
     if not isinstance(raw, list) or not raw:
         return None
@@ -105,20 +120,7 @@ class _Validator:
         return None
 
 
-def _ask(llm: LLMClient, user: str) -> dict | None:
-    for prompt in (user, user + RETRY_SUFFIX):
-        try:
-            data = parse_json_object(llm.complete(SUMMARY_SYSTEM_PROMPT, prompt))
-        except LLMRequestError:
-            return None  # 이 요청만 거절됨(예: 입력 한도 초과). 다시 보내도 같다.
-        except (ValueError, json.JSONDecodeError):
-            continue
-        if REQUIRED_KEYS <= data.keys():
-            return data
-    return None
-
-
-def _list(data: dict, key: str) -> list:
+def list_field(data: dict, key: str) -> list:
     value = data.get(key)
     return value if isinstance(value, list) else []
 
@@ -128,14 +130,15 @@ def summarize_thread_with_stats(llm: LLMClient, thread: Thread,
     summary, decisions, issues, todos = [], [], [], []
     dropped = 0
     for chunk in chunk_thread(thread, max_chars):
-        data = _ask(llm, f"채널: #{chunk.channel_name} ({chunk.platform})\n\n{thread_text(chunk)}")
+        user = f"채널: #{chunk.channel_name} ({chunk.platform})\n\n{thread_text(chunk)}"
+        data = ask_json(llm, SUMMARY_SYSTEM_PROMPT, user, lambda d: REQUIRED_KEYS <= d.keys())
         if data is None:
             return None, dropped  # 일부만 요약하면 빠진 내용을 알 수 없으므로 스레드 전체를 실패로 센다.
         v = _Validator({m.ref for m in chunk.messages})
         summary += filter(None, [v.item(data.get("summary"))])
-        decisions += filter(None, map(v.item, _list(data, "decisions")))
-        issues += filter(None, map(v.item, _list(data, "open_issues")))
-        todos += filter(None, map(v.todo, _list(data, "todos")))
+        decisions += filter(None, map(v.item, list_field(data, "decisions")))
+        issues += filter(None, map(v.item, list_field(data, "open_issues")))
+        todos += filter(None, map(v.todo, list_field(data, "todos")))
         dropped += v.dropped
     if not (summary or decisions or issues or todos):
         return None, dropped  # 근거가 맞는 항목이 하나도 없으면 실패로 센다.

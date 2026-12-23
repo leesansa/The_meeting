@@ -1,11 +1,11 @@
 """자동 실행 기록 (job_runs). 관리 화면과 "2주 연속 자동 실행" 확인에 쓴다."""
-from datetime import UTC, datetime, timedelta
+from datetime import datetime, timedelta
 
 from sqlalchemy import insert, select, update
 from sqlalchemy.orm import Session
 
 from meeting.db.tables import job_runs
-from meeting.messages import KST, to_utc_naive
+from meeting.messages import to_kst, to_utc_naive
 
 DAILY = "daily"
 DIGEST = "digest"
@@ -49,20 +49,21 @@ DIGEST_STALE = timedelta(days=8)
 STUCK = timedelta(hours=6)
 
 
-def job_health_warnings(session: Session, now: datetime) -> list[str]:
-    """스케줄러가 멈췄거나 작업이 끝나지 않은 것을 관리 화면에서 알아채기 위한 경고."""
+def job_health_warnings(session: Session, now: datetime, *, digest_enabled: bool = True) -> list[str]:
+    """스케줄러가 멈췄거나 작업이 끝나지 않은 것을 관리 화면에서 알아채기 위한 경고.
+    주간 자료를 꺼 두었으면(digest_enabled=False) 그 작업은 확인하지 않는다."""
     out = []
     cut = to_utc_naive(now)
     daily = last_run(session, DAILY, ("ok", "warning"))
     if daily is None or daily.started_at < cut - DAILY_STALE:
         out.append("매일 수집이 26시간 넘게 성공하지 않았습니다. 스케줄러 컨테이너를 확인하세요.")
     digest = last_run(session, DIGEST, ("running", "ok", "warning", "deferred", "failed"))
-    if digest is None or digest.started_at < cut - DIGEST_STALE:
+    if digest_enabled and (digest is None or digest.started_at < cut - DIGEST_STALE):
         out.append("주간 자료 작업이 8일 넘게 실행되지 않았습니다.")
     stuck = session.execute(select(job_runs).where(
         job_runs.c.status == "running", job_runs.c.started_at < cut - STUCK)
         .order_by(job_runs.c.started_at)).all()
     for r in stuck:
-        at = r.started_at.replace(tzinfo=UTC).astimezone(KST).strftime("%Y-%m-%d %H:%M")
+        at = f"{to_kst(r.started_at):%Y-%m-%d %H:%M}"
         out.append(f"끝나지 않은 작업이 있습니다: {r.job} ({at} 시작)")
     return out

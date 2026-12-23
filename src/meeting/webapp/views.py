@@ -1,7 +1,7 @@
 """조회 화면과 관리 화면 (설계 5.5)."""
 import csv
-from dataclasses import dataclass
 import io
+from dataclasses import dataclass
 from datetime import UTC, date, datetime, timedelta
 
 import streamlit as st
@@ -13,7 +13,7 @@ from meeting.channels import apply_channel_toggle, sync_channels
 from meeting.identity import apply_identity_link, link_candidates
 from meeting.job_runs import DAILY, DIGEST, job_health_warnings, recent_runs
 from meeting.db.tables import access_log, channels, collection_state, digests, people
-from meeting.messages import KST, MessageRow, search_messages
+from meeting.messages import KST, MessageRow, search_messages, to_kst
 
 CSV_HEADER = ["시각", "플랫폼", "채널", "작성자", "본문", "원문"]
 ROLE_LABELS = {Role.NONE: "권한 없음", Role.VIEWER: "조회자", Role.ADMIN: "관리자"}
@@ -98,7 +98,7 @@ def search_view(session: Session, viewer: tuple[int, Role]) -> None:
           "채널": r.channel_name, "작성자": r.author_name, "본문": r.body, "원문": r.permalink}
          for r in rows],
         column_config={"원문": st.column_config.LinkColumn("원문", display_text="원문")},
-        hide_index=True, use_container_width=True,
+        hide_index=True, width="stretch",
     )
 
     def _log_export():
@@ -113,7 +113,13 @@ JOB_LABELS = {DAILY: "매일 수집", DIGEST: "주간 자료"}
 PLATFORM_LABELS = {"slack": "Slack", "discord": "Discord", "notion": "Notion"}
 
 
-def admin_view(session: Session, admin: tuple[int, Role], collector_factories: dict) -> None:
+def _notice_if_stale(applied: bool) -> None:
+    if not applied:
+        st.session_state["_admin_notice"] = "다른 관리자가 먼저 바꿔서 적용하지 않았습니다. 최신 상태로 다시 표시합니다."
+
+
+def admin_view(session: Session, admin: tuple[int, Role], collector_factories: dict, *,
+               digest_enabled: bool = True) -> None:
     """collector_factories: 플랫폼 이름 → 수집기를 만드는 함수 (토큰이 설정된 플랫폼만)."""
     st.header("관리")
     if notice := st.session_state.pop("_admin_notice", None):
@@ -143,8 +149,7 @@ def admin_view(session: Session, admin: tuple[int, Role], collector_factories: d
         # 사용자가 방금 바꾼 값만 쓴다. 화면을 연 뒤 다른 관리자가 바꿨다면 적용하지 않는다.
         with sessions.begin() as s:
             ok = apply_channel_toggle(s, channel_id, expected=expected, enabled=st.session_state[key])
-        if not ok:
-            st.session_state["_admin_notice"] = "다른 관리자가 먼저 바꿔서 적용하지 않았습니다. 최신 상태로 다시 표시합니다."
+        _notice_if_stale(ok)
 
     for r in rows:
         c1, c2 = st.columns([3, 2])
@@ -159,8 +164,7 @@ def admin_view(session: Session, admin: tuple[int, Role], collector_factories: d
     def _change_role(person_id: int, expected: Role, key: str) -> None:
         with sessions.begin() as s:
             ok = apply_role_change(s, admin, person_id, expected, st.session_state[key])
-        if not ok:
-            st.session_state["_admin_notice"] = "다른 관리자가 먼저 바꿔서 적용하지 않았습니다. 최신 상태로 다시 표시합니다."
+        _notice_if_stale(ok)
 
     query = st.text_input("이름 또는 이메일로 찾기", key="role-query")
     found = role_list(session, query)
@@ -178,16 +182,15 @@ def admin_view(session: Session, admin: tuple[int, Role], collector_factories: d
     st.subheader("계정 연결")
     st.caption("Discord 계정과 사내 이메일로 연결되지 않은 계정입니다. 사람을 고르면 그 사람의 발언으로 합쳐집니다. "
                "잘못 연결했다면 '(연결 안 함)'으로 되돌리세요. 바꾼 기록은 조회 기록에 남습니다.")
-    choices = [None] + [p.id for p in session.execute(select(people.c.id).order_by(people.c.name))]
-    labels = {p.id: f"{p.name} ({p.email})" for p in session.execute(select(people.c.id, people.c.name,
-                                                                            people.c.email))}
+    everyone = session.execute(select(people.c.id, people.c.name, people.c.email).order_by(people.c.name)).all()
+    choices = [None, *(p.id for p in everyone)]
+    labels = {p.id: f"{p.name} ({p.email})" for p in everyone}
 
     def _link(identity_id: int, expected: int | None, key: str) -> None:
         with sessions.begin() as s:
             ok = apply_identity_link(s, admin, identity_id, expected_person_id=expected,
                                      person_id=st.session_state[key])
-        if not ok:
-            st.session_state["_admin_notice"] = "다른 관리자가 먼저 바꿔서 적용하지 않았습니다. 최신 상태로 다시 표시합니다."
+        _notice_if_stale(ok)
 
     candidates = link_candidates(session)
     if not candidates:
@@ -210,11 +213,11 @@ def admin_view(session: Session, admin: tuple[int, Role], collector_factories: d
                   for l in logs], hide_index=True)
 
     st.subheader("자동 실행 기록 (최근 20건)")
-    for w in job_health_warnings(session, datetime.now(UTC)):
+    for w in job_health_warnings(session, datetime.now(UTC), digest_enabled=digest_enabled):
         st.warning(w)
 
     def _kst(dt):
-        return dt.replace(tzinfo=UTC).astimezone(KST).strftime("%Y-%m-%d %H:%M") if dt else ""
+        return f"{to_kst(dt):%Y-%m-%d %H:%M}" if dt else ""
     runs = recent_runs(session, 20)
     if not runs:
         st.info("아직 자동 실행 기록이 없습니다. 스케줄러를 띄우면 매일 작업과 주간 작업이 여기에 남습니다.")
@@ -241,7 +244,7 @@ def list_digests(session: Session, limit: int = 52) -> list[DigestRow]:
         .order_by(digests.c.week_start.desc()).limit(limit)
     )
     return [
-        DigestRow(r.id, r.week_start, r.period_end.replace(tzinfo=UTC).astimezone(KST), r.model,
+        DigestRow(r.id, r.week_start, to_kst(r.period_end), r.model,
                   f"https://www.notion.so/{r.notion_page_id.replace('-', '')}" if r.notion_page_id else None,
                   r.content_md)
         for r in rows

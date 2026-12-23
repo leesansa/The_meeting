@@ -36,12 +36,13 @@ def resolve_role(session: Session, email: str | None,
     if not email:
         return None, Role.NONE
     email = email.strip().lower()
-    if email in {a.strip().lower() for a in admin_emails}:
+    query = select(people.c.id, people.c.role, people.c.is_active).where(people.c.email == email)
+    row = session.execute(query).first()
+    # 화면을 누를 때마다 불리므로, 설정의 관리자가 아직 관리자가 아닐 때만 쓴다.
+    if email in {a.strip().lower() for a in admin_emails} and (row is None or row.role != Role.ADMIN):
         stmt = mysql_insert(people).values(email=email, name=email.split("@")[0], role="admin")
         session.execute(stmt.on_duplicate_key_update(role="admin"))
-    row = session.execute(
-        select(people.c.id, people.c.role, people.c.is_active).where(people.c.email == email)
-    ).first()
+        row = session.execute(query).first()
     if row is None:
         return None, Role.NONE
     if not row.is_active:
@@ -60,15 +61,6 @@ def log_access(session: Session, person_id: int, action: str, params: dict) -> N
     ))
 
 
-def set_role(session: Session, actor: tuple[int | None, Role], target_person_id: int,
-             role: Role) -> None:
-    actor_id, actor_role = actor
-    if actor_role is not Role.ADMIN or actor_id is None:
-        raise PermissionError("권한 변경은 관리자만 할 수 있습니다")
-    session.execute(update(people).where(people.c.id == target_person_id).values(role=role.value))
-    log_access(session, actor_id, "set_role", {"target_person_id": target_person_id, "role": role.value})
-
-
 SLACK_TEAM_CLAIM = "https://slack.com/team_id"
 
 
@@ -80,10 +72,16 @@ def oidc_identity_ok(claims: Mapping, team_id: str) -> bool:
 def apply_role_change(session: Session, actor: tuple[int | None, Role], target_person_id: int,
                       expected: Role, role: Role) -> bool:
     """화면에서 본 권한(expected)이 DB와 같을 때만 바꾼다. 회수된 권한이 오래된 화면 때문에 되살아나지 않게 한다."""
-    current = session.scalar(select(people.c.role).where(people.c.id == target_person_id))
-    if current != expected.value:
+    actor_id, actor_role = actor
+    if actor_role is not Role.ADMIN or actor_id is None:
+        raise PermissionError("권한 변경은 관리자만 할 수 있습니다")
+    # 확인과 변경을 UPDATE 한 번으로 처리해, 두 관리자가 동시에 바꿔도 하나만 적용되게 한다.
+    result = session.execute(
+        update(people).where(people.c.id == target_person_id, people.c.role == expected.value)
+        .values(role=role.value))
+    if result.rowcount != 1:
         return False
-    set_role(session, actor, target_person_id, role)
+    log_access(session, actor_id, "set_role", {"target_person_id": target_person_id, "role": role.value})
     return True
 
 

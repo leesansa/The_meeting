@@ -4,7 +4,7 @@ import pytest
 from slack_sdk.errors import SlackApiError
 from sqlalchemy import select
 
-from meeting.channels import set_channel_enabled, sync_channels
+from meeting.channels import apply_channel_toggle, sync_channels
 from meeting.db.tables import channels, collection_state
 from meeting.domain import ChannelInfo, CollectResult, Message, UserProfile
 from meeting.runner import run_collection
@@ -51,7 +51,7 @@ def _setup(sessions, names, enabled=True):
         sync_channels(s, "slack", [ChannelInfo(n, n.lower()) for n in names])
         if enabled:
             for cid in s.scalars(select(channels.c.id)):
-                set_channel_enabled(s, cid, True)
+                apply_channel_toggle(s, cid, expected=False, enabled=True)
 
 
 def id_of(sessions, ext):

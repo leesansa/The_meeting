@@ -8,6 +8,11 @@ from slack_sdk.errors import SlackApiError
 from meeting.domain import ChannelInfo, CollectResult, Message, UserProfile
 
 KEEP_SUBTYPES = {None, "thread_broadcast", "file_share"}
+_BAD_TOKEN = "MEETING_SLACK_BOT_TOKEN에 xoxb-로 시작하는 토큰이 그대로 들어갔는지 확인하세요."
+LIST_HINTS = {
+    "missing_scope": "Slack 앱의 Bot Token Scopes에 channels:read를 추가하고 앱을 다시 설치하세요.",
+    "invalid_auth": _BAD_TOKEN, "not_authed": _BAD_TOKEN, "token_revoked": _BAD_TOKEN,
+}
 MENTION = re.compile(r"<@([A-Z0-9]+)(?:\|[^>]*)?>")
 
 
@@ -46,11 +51,14 @@ class SlackCollector:
                 return
 
     def list_channels(self) -> list[ChannelInfo]:
-        out = []
-        for page in self._pages(self._client.conversations_list,
-                                types="public_channel", exclude_archived=True, limit=200):
-            out += [ChannelInfo(c["id"], c["name"]) for c in page.get("channels", [])]
-        return out
+        try:
+            return [ChannelInfo(c["id"], c["name"])
+                    for page in self._pages(self._client.conversations_list,
+                                            types="public_channel", exclude_archived=True, limit=200)
+                    for c in page.get("channels", [])]
+        except SlackApiError as e:
+            code = e.response.get("error")
+            raise RuntimeError(f"Slack 오류 {code}. {LIST_HINTS.get(code, '')}".strip()) from e
 
     def user_profile(self, external_id: str) -> UserProfile:
         if external_id not in self._profiles:

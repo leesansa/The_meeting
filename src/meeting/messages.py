@@ -4,7 +4,7 @@ from dataclasses import dataclass
 from datetime import UTC, date, datetime, time, timedelta
 from zoneinfo import ZoneInfo
 
-from sqlalchemy import and_, func, or_, select, text, update
+from sqlalchemy import Select, and_, func, or_, select, text, update
 from sqlalchemy.dialects.mysql import insert
 from sqlalchemy.orm import Session
 
@@ -21,19 +21,41 @@ def to_utc_naive(dt: datetime) -> datetime:
     return dt.astimezone(UTC).replace(tzinfo=None)
 
 
+def to_kst(dt: datetime) -> datetime:
+    """DB에서 읽은 시각(UTC, 시간대 표시 없음) → 한국 시간."""
+    return dt.replace(tzinfo=UTC).astimezone(KST)
+
+
+AUTHOR_NAME = func.coalesce(people.c.name, identities.c.display_name, identities.c.external_id)
+
+
+def select_live_messages(*columns) -> Select:
+    """삭제되지 않은 메시지를 채널·작성자와 함께 읽는 공통 조회문."""
+    return (
+        select(*columns)
+        .join(channels, channels.c.id == messages.c.channel_id)
+        .join(identities, identities.c.id == messages.c.identity_id)
+        .outerjoin(people, people.c.id == identities.c.person_id)
+        .where(messages.c.deleted.is_(False))
+    )
+
+
+UPSERT_BATCH = 100  # 본문과 원본이 길어도 MySQL의 요청 크기 한도(64MB)에 여유가 있는 크기
+
+
 def upsert_messages(session: Session, channel_id: int, rows: list[tuple[Message, int]]) -> int:
-    for m, identity_id in rows:
-        stmt = insert(messages).values(
-            platform=m.platform, source_id=m.source_id, channel_id=channel_id,
-            identity_id=identity_id, thread_key=m.thread_key, kind=m.kind, body=m.body,
-            permalink=m.permalink, raw=m.raw, created_at=to_utc_naive(m.created_at),
-            edited_at=to_utc_naive(m.edited_at) if m.edited_at else None, deleted=False,
-        )
-        stmt = stmt.on_duplicate_key_update(
+    values = [dict(
+        platform=m.platform, source_id=m.source_id, channel_id=channel_id,
+        identity_id=identity_id, thread_key=m.thread_key, kind=m.kind, body=m.body,
+        permalink=m.permalink, raw=m.raw, created_at=to_utc_naive(m.created_at),
+        edited_at=to_utc_naive(m.edited_at) if m.edited_at else None, deleted=False,
+    ) for m, identity_id in rows]
+    for i in range(0, len(values), UPSERT_BATCH):
+        stmt = insert(messages).values(values[i:i + UPSERT_BATCH])
+        session.execute(stmt.on_duplicate_key_update(
             body=stmt.inserted.body, edited_at=stmt.inserted.edited_at, raw=stmt.inserted.raw,
             permalink=stmt.inserted.permalink, deleted=False,
-        )
-        session.execute(stmt)
+        ))
     return len(rows)
 
 
@@ -107,15 +129,9 @@ def search_messages(session: Session, *, person_id: int | None = None,
                     channel_ids: list[int] | None = None,
                     platforms: list[str] | None = None,
                     keyword: str | None = None, limit: int = 500) -> list[MessageRow]:
-    author = func.coalesce(people.c.name, identities.c.display_name, identities.c.external_id)
-    stmt = (
-        select(messages.c.id, messages.c.created_at, messages.c.platform, channels.c.name,
-               author, messages.c.body, messages.c.permalink)
-        .join(channels, channels.c.id == messages.c.channel_id)
-        .join(identities, identities.c.id == messages.c.identity_id)
-        .outerjoin(people, people.c.id == identities.c.person_id)
-        .where(messages.c.deleted.is_(False))
-    )
+    stmt = select_live_messages(
+        messages.c.id, messages.c.created_at, messages.c.platform, channels.c.name,
+        AUTHOR_NAME, messages.c.body, messages.c.permalink)
     if person_id is not None:
         stmt = stmt.where(identities.c.person_id == person_id)
     if start is not None:
@@ -132,7 +148,7 @@ def search_messages(session: Session, *, person_id: int | None = None,
     return [
         MessageRow(
             id=r[0],
-            created_at_kst=r[1].replace(tzinfo=UTC).astimezone(KST),
+            created_at_kst=to_kst(r[1]),
             platform=r[2], channel_name=r[3], author_name=r[4], body=r[5], permalink=r[6],
         )
         for r in session.execute(stmt)

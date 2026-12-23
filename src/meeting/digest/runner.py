@@ -17,11 +17,16 @@ from meeting.llm import LLMClient
 from meeting.messages import KST, to_utc_naive
 
 
+def week_of(now: datetime) -> date:
+    """한국 시간 기준으로 now가 속한 주의 월요일."""
+    today = now.astimezone(KST).date()
+    return today - timedelta(days=today.weekday())
+
+
 def week_bounds(now: datetime, week_start: date | None = None) -> tuple[date, datetime, datetime]:
     """(주 시작 월요일, 시작 UTC, 끝 UTC). 끝은 다음 월요일 00:00 KST와 now 중 이른 쪽."""
     if week_start is None:
-        today = now.astimezone(KST).date()
-        week_start = today - timedelta(days=today.weekday())
+        week_start = week_of(now)
     elif week_start.weekday() != 0:
         raise ValueError(f"--week에는 월요일 날짜를 주세요: {week_start}")
     elif week_start > now.astimezone(KST).date():

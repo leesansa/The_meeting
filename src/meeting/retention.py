@@ -16,7 +16,7 @@ def purge_expired_messages(sessions: sessionmaker, *, now: datetime, days: int, 
     while True:
         # 한 번에 많이 지우면 잠금이 길어지므로 batch 건씩 나눠 커밋한다.
         with sessions.begin() as s:
-            n = s.execute(text("DELETE FROM messages WHERE created_at < :cutoff ORDER BY id LIMIT :n"),
+            n = s.execute(text("DELETE FROM messages WHERE created_at < :cutoff ORDER BY created_at LIMIT :n"),
                           {"cutoff": cutoff, "n": batch}).rowcount
         total += n
         if n < batch:

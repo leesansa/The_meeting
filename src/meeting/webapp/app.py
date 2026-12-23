@@ -2,14 +2,14 @@
 
 로그인(Slack OIDC) → 권한 확인 → 조회 / 관리 화면.
 """
+from functools import partial
+
 import streamlit as st
 
 from meeting.auth import Role, can_view, login_email, oidc_identity_ok, resolve_role
-from meeting.collectors.discord import DiscordCollector
-from meeting.collectors.notion import NotionCollector
-from meeting.collectors.slack import SlackCollector
 from meeting.config import get_settings
 from meeting.db.engine import make_engine, session_factory
+from meeting.jobs import configured_platforms, make_collector
 from meeting.webapp.views import admin_view, digests_view, search_view
 
 st.set_page_config(page_title="회의 자료 · 발언 조회", layout="wide")
@@ -38,14 +38,7 @@ def _oidc_email(team_id: str) -> str | None:
 
 def _collector_factories(settings) -> dict:
     """토큰이 설정된 플랫폼만 채널 목록 새로고침 버튼을 보여준다."""
-    factories = {}
-    if settings.slack_bot_token:
-        factories["slack"] = lambda: SlackCollector.from_settings(settings)
-    if settings.discord_bot_token and settings.discord_guild_id:
-        factories["discord"] = lambda: DiscordCollector.from_settings(settings)
-    if settings.notion_reader_token:
-        factories["notion"] = lambda: NotionCollector.from_settings(settings)
-    return factories
+    return {p: partial(make_collector, p, settings) for p in configured_platforms(settings)}
 
 
 def main() -> None:
@@ -87,7 +80,8 @@ def main() -> None:
         elif page == "주간 자료":
             digests_view(s, (person_id, role))
         else:
-            admin_view(s, (person_id, Role.ADMIN), _collector_factories(settings))
+            admin_view(s, (person_id, Role.ADMIN), _collector_factories(settings),
+                       digest_enabled=bool(settings.schedule_digest_cron))
 
 
 main()

@@ -16,7 +16,6 @@ from meeting.db.tables import channels
 from meeting.digest.runner import run_digest
 from meeting.job_runs import DAILY, DIGEST, finish_run, start_run
 from meeting.llm import LLMUnavailable
-from meeting.messages import KST
 from meeting.notify import Notifier
 from meeting.retention import purge_expired_messages
 from meeting.runner import run_collection
@@ -60,12 +59,6 @@ def collect_platform(sessions: sessionmaker, collector: Collector, settings, now
         initial_backfill_days=settings.initial_backfill_days,
         thread_followup_days=settings.thread_followup_days,
     )
-
-
-def week_of(now: datetime) -> date:
-    """한국 시간 기준으로 now가 속한 주의 월요일."""
-    today = now.astimezone(KST).date()
-    return today - timedelta(days=today.weekday())
 
 
 def _channel_names(sessions: sessionmaker, ids: list[int]) -> dict[int, str]:

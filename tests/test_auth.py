@@ -1,7 +1,7 @@
 import pytest
 from sqlalchemy import insert, select, update
 
-from meeting.auth import Role, can_view, log_access, login_email, resolve_role, set_role
+from meeting.auth import Role, apply_role_change, can_view, log_access, login_email, resolve_role
 from meeting.config import Settings
 from meeting.db.tables import access_log, people
 
@@ -42,8 +42,8 @@ def test_dev_login_ignored_in_prod():
 
 def test_only_admin_can_set_role_and_it_is_logged(session, kim_viewer, boss_admin):
     with pytest.raises(PermissionError):
-        set_role(session, kim_viewer, boss_admin[0], Role.NONE)
-    set_role(session, boss_admin, kim_viewer[0], Role.NONE)
+        apply_role_change(session, kim_viewer, boss_admin[0], Role.ADMIN, Role.NONE)
+    assert apply_role_change(session, boss_admin, kim_viewer[0], Role.VIEWER, Role.NONE)
     assert resolve_role(session, "kim@x.com", frozenset())[1] is Role.NONE
     assert session.scalar(select(access_log.c.action)) == "set_role"
 
@@ -68,9 +68,8 @@ def test_oidc_login_requires_company_workspace_and_verified_email():
 
 
 def test_stale_role_change_is_not_applied(session, kim_viewer, boss_admin):
-    from meeting.auth import apply_role_change
     # 다른 관리자가 이미 김민수의 권한을 회수함
-    set_role(session, boss_admin, kim_viewer[0], Role.NONE)
+    assert apply_role_change(session, boss_admin, kim_viewer[0], Role.VIEWER, Role.NONE)
     # 오래된 화면(김민수=viewer로 보던 화면)에서 온 변경은 적용되지 않는다
     assert apply_role_change(session, boss_admin, kim_viewer[0], Role.VIEWER, Role.ADMIN) is False
     assert resolve_role(session, "kim@x.com", frozenset())[1] is Role.NONE
@@ -80,7 +79,6 @@ def test_stale_role_change_is_not_applied(session, kim_viewer, boss_admin):
 
 # --- 미뤄둔 문제 정리: 권한 목록 검색 ---
 def _people(session):
-    from meeting.auth import role_list  # noqa: F401
     rows = [("a@x.com", "가나다", "viewer"), ("boss@x.com", "대표", "admin"),
             ("kim@x.com", "김Kim", "none"), ("kim2@x.com", "다른", "none"), ("lee@x.com", "이지은", "none")]
     for email, name, role in rows:

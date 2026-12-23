@@ -1,12 +1,12 @@
 """한 주의 메시지를 스레드 단위 '논의 덩어리'로 묶고, 모델 입력 한도에 맞게 나눈다."""
 from dataclasses import dataclass, replace
-from datetime import UTC, datetime
+from datetime import datetime
 
-from sqlalchemy import and_, func, or_, select
+from sqlalchemy import tuple_
 from sqlalchemy.orm import Session
 
-from meeting.db.tables import channels, identities, messages, people
-from meeting.messages import KST, to_utc_naive
+from meeting.db.tables import channels, messages
+from meeting.messages import AUTHOR_NAME, select_live_messages, to_kst, to_utc_naive
 
 TRUNCATED = " …(생략)"
 
@@ -29,15 +29,10 @@ class Thread:
 
 
 def _base_query():
-    author = func.coalesce(people.c.name, identities.c.display_name, identities.c.external_id)
-    return (
-        select(messages.c.id, messages.c.channel_id, messages.c.thread_key, messages.c.created_at,
-               messages.c.body, messages.c.permalink, messages.c.platform, channels.c.name, author)
-        .join(channels, channels.c.id == messages.c.channel_id)
-        .join(identities, identities.c.id == messages.c.identity_id)
-        .outerjoin(people, people.c.id == identities.c.person_id)
-        .where(messages.c.deleted.is_(False))
-    )
+    return select_live_messages(
+        messages.c.id, messages.c.channel_id, messages.c.thread_key, messages.c.created_at,
+        messages.c.body, messages.c.permalink, messages.c.platform, channels.c.name,
+        AUTHOR_NAME.label("author"))
 
 
 def load_threads(session: Session, start_utc: datetime, end_utc: datetime) -> list[Thread]:
@@ -49,7 +44,7 @@ def load_threads(session: Session, start_utc: datetime, end_utc: datetime) -> li
     seen_ids = {r.id for r in rows}
     if keys:
         # 기간 밖에 있는 부모 메시지를 맥락으로 함께 넣는다
-        parent_cond = or_(*[and_(messages.c.channel_id == c, messages.c.thread_key == t) for c, t in keys])
+        parent_cond = tuple_(messages.c.channel_id, messages.c.thread_key).in_(keys)
         parents = session.execute(_base_query().where(messages.c.kind == "message", parent_cond))
         rows += [p for p in parents if p.id not in seen_ids]
 
@@ -63,7 +58,7 @@ def load_threads(session: Session, start_utc: datetime, end_utc: datetime) -> li
         rs.sort(key=lambda r: (r.created_at, r.id))
         threads.append(Thread(
             key=key, platform=rs[0].platform, channel_name=rs[0].name,
-            messages=[ThreadMessage(f"m{r.id}", r[8], r.created_at.replace(tzinfo=UTC).astimezone(KST),
+            messages=[ThreadMessage(f"m{r.id}", r.author, to_kst(r.created_at),
                                     r.body, r.permalink) for r in rs],
         ))
     threads.sort(key=lambda t: t.messages[0].at_kst)

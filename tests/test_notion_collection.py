@@ -3,7 +3,7 @@ from datetime import UTC, date, datetime, timedelta
 
 from sqlalchemy import func, select
 
-from meeting.channels import set_channel_enabled, sync_channels
+from meeting.channels import apply_channel_toggle, sync_channels
 from meeting.collectors.notion import NotionCollector
 from meeting.db.tables import channels, messages, people
 from meeting.digest.threads import load_threads
@@ -39,7 +39,7 @@ def enable_all(sessions, ws):
     with sessions.begin() as s:
         sync_channels(s, "notion", collector(ws).list_channels())
         for (cid,) in s.execute(select(channels.c.id)):
-            set_channel_enabled(s, cid, True)
+            apply_channel_toggle(s, cid, expected=False, enabled=True)
 
 
 def run(sessions, ws, now=NOW):

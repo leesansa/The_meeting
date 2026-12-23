@@ -1,7 +1,8 @@
+import re
 from functools import lru_cache
 from typing import Literal
 
-from pydantic import Field, field_validator, model_validator
+from pydantic import Field, ValidationInfo, field_validator, model_validator
 from sqlalchemy.engine import URL, make_url
 from pydantic_settings import BaseSettings, SettingsConfigDict
 
@@ -48,15 +49,26 @@ class Settings(BaseSettings):
     notion_reader_token: str = ""
     # 5단계: 운영 자동화 (스케줄은 한국 시간 cron)
     schedule_collect_cron: str = "0 3 * * *"
-    schedule_digest_cron: str = "0 16 * * fri"
+    schedule_digest_cron: str = "0 16 * * fri"  # 비우면 주간 자료를 만들지 않음
     retention_days: int = Field(365, ge=31)
     ops_slack_channel: str = ""  # 실패 알림을 보낼 Slack 채널 ID (비우면 로그에만 남김)
     digest_retry_minutes: int = 60
     digest_max_retries: int = 3
 
+    @field_validator("slack_team_id")
+    @classmethod
+    def _check_team_id(cls, v: str) -> str:
+        v = v.strip()
+        # 브라우저 주소(client/T.../C...)에서 채널 ID까지 복사하면 아무도 로그인할 수 없게 된다.
+        if v and not re.fullmatch(r"T[0-9A-Z]+", v):
+            raise ValueError(f"T로 시작하는 워크스페이스 ID만 넣으세요 ('/'와 채널 ID는 빼고): {v!r}")
+        return v
+
     @field_validator("schedule_collect_cron", "schedule_digest_cron")
     @classmethod
-    def _check_cron(cls, v: str) -> str:
+    def _check_cron(cls, v: str, info: ValidationInfo) -> str:
+        if not v.strip() and info.field_name == "schedule_digest_cron":
+            return ""
         from apscheduler.triggers.cron import CronTrigger
         fields = v.split()
         # APScheduler는 숫자 요일을 0=월요일로 읽어 일반 cron(0=일요일)과 하루 어긋난다.

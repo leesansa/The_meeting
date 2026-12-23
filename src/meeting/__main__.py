@@ -24,12 +24,7 @@ def _sessions(settings):
 
 def _collector(platform: str, settings):
     from meeting.jobs import make_collector
-    try:
-        return make_collector(platform, settings)
-    except ValueError as e:
-        if str(e).startswith("지원하지 않는 플랫폼"):
-            raise SystemExit(str(e))
-        raise
+    return make_collector(platform, settings)
 
 
 def _run(sessions, collector, settings):
@@ -37,18 +32,23 @@ def _run(sessions, collector, settings):
     return collect_platform(sessions, collector, settings, datetime.now(UTC))
 
 
-def _run_digest(sessions, settings, *, week_start, publish: bool):
+def _digest_deps(settings, publish: bool = True):
     from meeting.digest.notion import NotionPublisher
-    from meeting.digest.runner import run_digest
     from meeting.llm import OpenAICompatibleClient
-
     publisher = None
     if publish and settings.notion_token and settings.notion_digest_database_id:
         publisher = NotionPublisher.from_settings(settings)
-    elif publish:
+    return OpenAICompatibleClient.from_settings(settings), publisher
+
+
+def _run_digest(sessions, settings, *, week_start, publish: bool):
+    from meeting.digest.runner import run_digest
+
+    llm, publisher = _digest_deps(settings, publish)
+    if publish and publisher is None:
         print("Notion 설정(MEETING_NOTION_TOKEN, MEETING_NOTION_DIGEST_DATABASE_ID)이 없어 게시를 건너뜁니다.")
-    return run_digest(sessions, OpenAICompatibleClient.from_settings(settings), publisher,
-                      now=datetime.now(UTC), week_start=week_start, max_chars=settings.digest_max_chars)
+    return run_digest(sessions, llm, publisher, now=datetime.now(UTC), week_start=week_start,
+                      max_chars=settings.digest_max_chars)
 
 
 def _llm_eval(sessions, settings, *, models: list[str], week_start, threads: int, out: str) -> None:
@@ -65,15 +65,6 @@ def _llm_eval(sessions, settings, *, models: list[str], week_start, threads: int
                                  max_threads=threads, max_chars=settings.digest_max_chars)
     Path(out).write_text(report, encoding="utf-8")
     print(f"보고서를 저장했습니다: {out} (사내 대화가 담겨 있으니 커밋하거나 공유하지 마세요)")
-
-
-def _digest_deps(settings, publish: bool = True):
-    from meeting.digest.notion import NotionPublisher
-    from meeting.llm import OpenAICompatibleClient
-    publisher = None
-    if publish and settings.notion_token and settings.notion_digest_database_id:
-        publisher = NotionPublisher.from_settings(settings)
-    return OpenAICompatibleClient.from_settings(settings), publisher
 
 
 def _daily(sessions, settings):
@@ -110,7 +101,8 @@ def _start_scheduler(sessions, settings) -> None:
             print(f"이전에 끝나지 않은 실행 {n}건을 '중단됨'으로 닫았습니다.", flush=True)
     sched = build_scheduler(settings, run_daily=run_daily, run_digest=run_digest,
                             alert=notifier_from_settings(settings).send)
-    print(f"스케줄러 시작: 수집 {settings.schedule_collect_cron}, 주간 자료 {settings.schedule_digest_cron}"
+    print(f"스케줄러 시작: 수집 {settings.schedule_collect_cron}, "
+          f"주간 자료 {settings.schedule_digest_cron or '꺼짐'}"
           " (Asia/Seoul)", flush=True)
     sched.start()
 
@@ -187,7 +179,11 @@ def main(argv: list[str] | None = None) -> int:
 
     if args.command == "sync-channels":
         from meeting.channels import sync_channels
-        infos = collector.list_channels()
+        try:
+            infos = collector.list_channels()
+        except Exception as e:
+            print(f"{args.platform} 채널 목록을 가져오지 못했습니다: {e}")
+            return 1
         with sessions.begin() as s:
             sync_channels(s, args.platform, infos)
         print(f"채널 {len(infos)}개 동기화 완료. 관리 화면에서 수집할 채널을 켜세요.")

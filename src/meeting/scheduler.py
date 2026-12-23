@@ -4,15 +4,15 @@
 """
 from collections.abc import Callable
 from datetime import UTC, date, datetime, timedelta
-from zoneinfo import ZoneInfo
 
 from apscheduler.schedulers.base import BaseScheduler
 from apscheduler.triggers.cron import CronTrigger
 from apscheduler.triggers.date import DateTrigger
 
-from meeting.jobs import PREFIX, JobOutcome, week_of
+from meeting.digest.runner import week_of
+from meeting.jobs import PREFIX, JobOutcome
+from meeting.messages import KST
 
-KST = ZoneInfo("Asia/Seoul")
 JOB_OPTS = dict(max_instances=1, coalesce=True, misfire_grace_time=3600, replace_existing=True)
 
 
@@ -64,6 +64,7 @@ def build_scheduler(settings, *, run_daily: Callable[[], object],
 
     scheduler.add_job(daily, CronTrigger.from_crontab(settings.schedule_collect_cron, timezone=KST),
                       id="daily", **JOB_OPTS)
-    scheduler.add_job(weekly, CronTrigger.from_crontab(settings.schedule_digest_cron, timezone=KST),
-                      id="digest", **JOB_OPTS)
+    if settings.schedule_digest_cron:  # 비우면 주간 자료를 만들지 않는다
+        scheduler.add_job(weekly, CronTrigger.from_crontab(settings.schedule_digest_cron, timezone=KST),
+                          id="digest", **JOB_OPTS)
     return scheduler

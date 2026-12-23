@@ -8,15 +8,11 @@ from meeting.domain import ChannelInfo, Platform
 
 
 def sync_channels(session: Session, platform: Platform, infos: list[ChannelInfo]) -> None:
-    for info in infos:
-        stmt = insert(channels).values(
-            platform=platform, external_id=info.external_id, name=info.name[:200], enabled=False,
-        ).on_duplicate_key_update(name=info.name[:200])
-        session.execute(stmt)
-
-
-def set_channel_enabled(session: Session, channel_id: int, enabled: bool) -> None:
-    session.execute(update(channels).where(channels.c.id == channel_id).values(enabled=enabled))
+    if not infos:
+        return
+    stmt = insert(channels).values([
+        dict(platform=platform, external_id=i.external_id, name=i.name[:200], enabled=False) for i in infos])
+    session.execute(stmt.on_duplicate_key_update(name=stmt.inserted.name))
 
 
 def enabled_channels(session: Session, platform: Platform) -> list[tuple[int, str]]:

@@ -5,7 +5,7 @@ from sqlalchemy import case, func, or_, select, update
 from sqlalchemy.dialects.mysql import insert
 from sqlalchemy.orm import Session
 
-from meeting.auth import Role, log_access
+from meeting.auth import Role, log_access, require_admin
 from meeting.db.tables import identities, messages, people
 from meeting.domain import Platform, UserProfile
 
@@ -71,8 +71,7 @@ def apply_identity_link(session: Session, actor: tuple[int, Role], identity_id: 
                         expected_person_id: int | None, person_id: int | None) -> bool:
     """관리자가 계정을 사람과 연결(person_id) 또는 해제(None)한다.
     화면에서 본 값(expected_person_id)이 DB와 다르면 다른 관리자가 먼저 바꾼 것이므로 적용하지 않는다."""
-    if actor[1] != Role.ADMIN:
-        raise PermissionError("계정 연결은 관리자만 할 수 있습니다")
+    actor_id = require_admin(session, actor)
     # 읽고 비교한 뒤 쓰면 두 관리자가 동시에 바꿀 때 둘 다 적용되므로, 조건부 UPDATE 한 번으로 처리한다.
     result = session.execute(
         update(identities)
@@ -82,6 +81,6 @@ def apply_identity_link(session: Session, actor: tuple[int, Role], identity_id: 
     )
     if result.rowcount != 1:
         return False
-    log_access(session, actor[0], "link_identity",
+    log_access(session, actor_id, "link_identity",
                {"identity_id": identity_id, "from": expected_person_id, "to": person_id})
     return True

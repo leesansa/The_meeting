@@ -3,7 +3,7 @@ from datetime import UTC, date, datetime, timedelta
 
 from sqlalchemy import select, update
 
-from meeting.channels import apply_channel_toggle, sync_channels
+from meeting.channels import sync_channels
 from meeting.collectors.discord import DiscordAPI, DiscordCollector, snowflake_from_dt
 from meeting.db.tables import channels, collection_state, identities, messages, people
 from meeting.digest.threads import load_threads
@@ -31,8 +31,7 @@ def enable_all(sessions, fake):
     c = DiscordCollector(DiscordAPI(fake.client(), sleep=lambda s: None), "G1")
     with sessions.begin() as s:
         sync_channels(s, "discord", c.list_channels())
-        for (cid,) in s.execute(select(channels.c.id)):
-            apply_channel_toggle(s, cid, expected=False, enabled=True)
+        s.execute(channels.update().values(enabled=True))
 
 
 def world():

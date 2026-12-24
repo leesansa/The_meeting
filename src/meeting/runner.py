@@ -28,11 +28,10 @@ def _read_cursor(session: Session, channel_id: int) -> datetime | None:
     return datetime.fromisoformat(value) if value else None
 
 
-def _write_state(session: Session, channel_id: int, now: datetime,
-                 cursor: datetime | None, error: str | None) -> None:
+def _write_state(session: Session, channel_id: int, now: datetime, error: str | None) -> None:
     values = {"last_run_at": to_utc_naive(now), "last_error": error}
-    if cursor is not None:
-        values["cursor_value"] = cursor.isoformat()
+    if error is None:
+        values["cursor_value"] = now.isoformat()
     stmt = insert(collection_state).values(channel_id=channel_id, **values)
     session.execute(stmt.on_duplicate_key_update(**values))
 
@@ -57,9 +56,7 @@ def _collect_channel(session: Session, collector: Collector, channel_id: int, ex
     saved = upsert_messages(session, channel_id, rows)
     deleted = mark_missing_deleted(session, channel_id, oldest,
                                    {m.source_id for m in result.messages}, result.scanned_threads)
-    newest = max((m.created_at for m in result.messages), default=None)
-    new_cursor = max(filter(None, [cursor, newest])) if (cursor or newest) else now
-    _write_state(session, channel_id, now, new_cursor, None)
+    _write_state(session, channel_id, now, None)
     return ChannelReport(channel_id, saved=saved, deleted=deleted)
 
 
@@ -73,14 +70,15 @@ def run_collection(sessions: sessionmaker, collector: Collector, *, now: datetim
     for channel_id, external_id in targets:
         try:
             with sessions.begin() as s:
-                reports.append(_collect_channel(
+                report = _collect_channel(
                     s, collector, channel_id, external_id, now=now, rescan_days=rescan_days,
                     initial_backfill_days=initial_backfill_days,
                     thread_followup_days=thread_followup_days,
-                ))
+                )
         except Exception as e:  # 채널 하나의 실패가 나머지를 막지 않게 한다
             error = f"{type(e).__name__}: {e}"
             with sessions.begin() as s:
-                _write_state(s, channel_id, now, None, error)
-            reports.append(ChannelReport(channel_id, error=error))
+                _write_state(s, channel_id, now, error)
+            report = ChannelReport(channel_id, error=error)
+        reports.append(report)
     return reports

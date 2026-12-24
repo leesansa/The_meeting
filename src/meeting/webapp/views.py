@@ -8,7 +8,7 @@ import streamlit as st
 from sqlalchemy import select
 from sqlalchemy.orm import Session
 
-from meeting.auth import Role, apply_role_change, log_access, role_list
+from meeting.auth import Role, apply_role_change, log_access, require_admin, role_list
 from meeting.channels import apply_channel_toggle, sync_channels
 from meeting.identity import apply_identity_link, link_candidates
 from meeting.job_runs import DAILY, DIGEST, job_health_warnings, recent_runs
@@ -113,7 +113,13 @@ JOB_LABELS = {DAILY: "매일 수집", DIGEST: "주간 자료"}
 PLATFORM_LABELS = {"slack": "Slack", "discord": "Discord", "notion": "Notion"}
 
 
-def _notice_if_stale(applied: bool) -> None:
+def _admin_change(action, *args, **kwargs) -> None:
+    try:
+        with st.session_state["_sessions"].begin() as s:
+            applied = action(s, *args, **kwargs)
+    except PermissionError:
+        st.session_state["_admin_notice"] = "관리자 권한이 없어 변경하지 않았습니다."
+        return
     if not applied:
         st.session_state["_admin_notice"] = "다른 관리자가 먼저 바꿔서 적용하지 않았습니다. 최신 상태로 다시 표시합니다."
 
@@ -129,7 +135,9 @@ def admin_view(session: Session, admin: tuple[int, Role], collector_factories: d
     for platform, factory in collector_factories.items():
         if st.button(f"{PLATFORM_LABELS.get(platform, platform)} 채널 목록 새로고침"):
             try:
-                sync_channels(session, platform, factory().list_channels())
+                infos = factory().list_channels()
+                require_admin(session, admin)
+                sync_channels(session, platform, infos)
                 session.commit()
                 st.success("채널 목록을 가져왔습니다. 새 채널은 꺼진 상태입니다.")
             except Exception as e:
@@ -143,13 +151,10 @@ def admin_view(session: Session, admin: tuple[int, Role], collector_factories: d
     ).all()
     if not rows:
         st.info("등록된 채널이 없습니다. 위 버튼으로 채널 목록을 가져오세요.")
-    sessions = st.session_state["_sessions"]
 
     def _toggle(channel_id: int, expected: bool, key: str) -> None:
         # 사용자가 방금 바꾼 값만 쓴다. 화면을 연 뒤 다른 관리자가 바꿨다면 적용하지 않는다.
-        with sessions.begin() as s:
-            ok = apply_channel_toggle(s, channel_id, expected=expected, enabled=st.session_state[key])
-        _notice_if_stale(ok)
+        _admin_change(apply_channel_toggle, admin, channel_id, expected=expected, enabled=st.session_state[key])
 
     for r in rows:
         c1, c2 = st.columns([3, 2])
@@ -162,9 +167,7 @@ def admin_view(session: Session, admin: tuple[int, Role], collector_factories: d
     st.subheader("권한")
 
     def _change_role(person_id: int, expected: Role, key: str) -> None:
-        with sessions.begin() as s:
-            ok = apply_role_change(s, admin, person_id, expected, st.session_state[key])
-        _notice_if_stale(ok)
+        _admin_change(apply_role_change, admin, person_id, expected, st.session_state[key])
 
     query = st.text_input("이름 또는 이메일로 찾기", key="role-query")
     found = role_list(session, query)
@@ -187,10 +190,8 @@ def admin_view(session: Session, admin: tuple[int, Role], collector_factories: d
     labels = {p.id: f"{p.name} ({p.email})" for p in everyone}
 
     def _link(identity_id: int, expected: int | None, key: str) -> None:
-        with sessions.begin() as s:
-            ok = apply_identity_link(s, admin, identity_id, expected_person_id=expected,
-                                     person_id=st.session_state[key])
-        _notice_if_stale(ok)
+        _admin_change(apply_identity_link, admin, identity_id, expected_person_id=expected,
+                      person_id=st.session_state[key])
 
     candidates = link_candidates(session)
     if not candidates:

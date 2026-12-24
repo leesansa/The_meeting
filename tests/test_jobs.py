@@ -3,11 +3,10 @@ from datetime import UTC, date, datetime, timedelta
 from sqlalchemy import func, select
 
 from meeting import jobs
-from meeting.channels import apply_channel_toggle, sync_channels
 from meeting.config import Settings
 from meeting.db.tables import channels, messages
 from meeting.digest.runner import DigestResult
-from meeting.domain import ChannelInfo, CollectResult, Message, UserProfile
+from meeting.domain import CollectResult, Message, UserProfile
 from meeting.job_runs import recent_runs
 from meeting.messages import upsert_messages
 from tests.digest_helpers import kim, msg, setup_channel
@@ -45,9 +44,7 @@ class FakeCollector:
 
 def _channel(sessions, platform, ext, name):
     with sessions.begin() as s:
-        sync_channels(s, platform, [ChannelInfo(ext, name)])
-        cid = s.scalar(select(channels.c.id).where(channels.c.external_id == ext))
-        apply_channel_toggle(s, cid, expected=False, enabled=True)
+        s.execute(channels.insert().values(platform=platform, external_id=ext, name=name, enabled=True))
 
 
 def _old_message(sessions):

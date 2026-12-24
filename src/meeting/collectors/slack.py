@@ -116,15 +116,20 @@ class SlackCollector:
                     threads.append(raw["ts"])
                 if self._keep(raw):
                     out.append(self._to_message(channel_external_id, raw))
-        for t in follow_threads:
-            if t not in threads:
-                threads.append(t)
-        for thread_ts in threads:
-            for page in self._pages(self._client.conversations_replies,
-                                    channel=channel_external_id, ts=thread_ts, limit=200):
-                for raw in page.get("messages", []):
-                    if raw["ts"] == thread_ts or float(raw["ts"]) < float(oldest_ts):
-                        continue
-                    if self._keep(raw):
-                        out.append(self._to_message(channel_external_id, raw))
-        return CollectResult(messages=out, scanned_threads=set(threads))
+        scanned = set()
+        for thread_ts in dict.fromkeys([*threads, *follow_threads]):
+            try:
+                for page in self._pages(self._client.conversations_replies,
+                                        channel=channel_external_id, ts=thread_ts, limit=200,
+                                        oldest=oldest_ts, inclusive=True):
+                    for raw in page.get("messages", []):
+                        if raw["ts"] == thread_ts or float(raw["ts"]) < float(oldest_ts):
+                            continue
+                        if self._keep(raw):
+                            out.append(self._to_message(channel_external_id, raw))
+            except SlackApiError as e:
+                if e.response.get("error") != "thread_not_found":
+                    raise
+                continue  # 조회하지 못한 답글을 삭제로 판정하지 않는다.
+            scanned.add(thread_ts)
+        return CollectResult(messages=out, scanned_threads=scanned)

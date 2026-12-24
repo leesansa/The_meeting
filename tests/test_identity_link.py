@@ -83,6 +83,15 @@ def test_non_admin_cannot_link(sessions, world):
     assert current(sessions, world["discord"]) is None and logs(sessions) == []
 
 
+def test_revoked_admin_cannot_link(sessions, world):
+    with sessions.begin() as s:
+        s.execute(people.update().where(people.c.id == world["admin"]).values(role="none"))
+    with sessions.begin() as s, pytest.raises(PermissionError):
+        apply_identity_link(s, (world["admin"], Role.ADMIN), world["discord"],
+                            expected_person_id=None, person_id=world["kim"])
+    assert current(sessions, world["discord"]) is None and logs(sessions) == []
+
+
 def test_candidates_unlinked_first_then_by_message_count(sessions, world):
     with sessions.begin() as s:
         linked_d = ident(s, "discord", "8", "연결됨", person_id=world["kim"])

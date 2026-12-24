@@ -13,10 +13,11 @@ function Path() {
   return <output data-testid="path">{useLocation().pathname}</output>;
 }
 
-/** /api/me는 me를 차례로 돌려주고(마지막 값은 반복), 그 밖의 요청은 other를 돌려준다. */
+/** /api/me는 me를 차례로 돌려주고(마지막 값은 반복), 첫 화면의 선택 목록은 비어 있고, 그 밖의 요청은 other를 돌려준다. */
 function open(path: string, me: (Me | number | Promise<Me>)[], other: () => Response = () => Response.json([])) {
   const queue = [...me];
   const fetch = vi.fn(async (url: string) => {
+    if (url === "/api/search-options") return Response.json({ people: [], channels: [] });
     if (url !== "/api/me") return other();
     const next = await (queue.length > 1 ? queue.shift()! : queue[0]);
     if (next === 0) throw new TypeError("Failed to fetch");

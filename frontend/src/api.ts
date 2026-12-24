@@ -4,6 +4,7 @@ export type Role = "none" | "viewer" | "admin";
 export type Platform = "slack" | "discord" | "notion";
 
 export const ROLE_LABELS: Record<Role, string> = { none: "권한 없음", viewer: "조회자", admin: "관리자" };
+export const PLATFORM_LABELS: Record<Platform, string> = { slack: "Slack", discord: "Discord", notion: "Notion" };
 
 export interface Me {
   email: string;

@@ -2,6 +2,11 @@
 
 이 저장소에서 Claude Code가 커밋하고 푸시할 때 따르는 규칙입니다.
 
+## 커밋 작성자
+
+- 커밋의 작성자와 커미터는 저장소 주인으로 합니다. 이름과 이메일은 `git log`에 있는 주인의 기존 커밋과 똑같이 씁니다.
+- 커밋 메시지와 PR 본문에 `Co-Authored-By: Claude`, `Claude-Session`, `Generated with Claude Code` 같은 Claude 표시를 넣지 않습니다.
+
 ## 문서만 바꿀 때: main에 바로 푸시
 
 문서만 바뀐 커밋은 별도의 검증(테스트, 리뷰, PR) 없이 `main`에 바로 커밋하고 푸시해도 됩니다.

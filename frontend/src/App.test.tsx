@@ -14,11 +14,11 @@ function Path() {
 }
 
 /** /api/me는 me를 차례로 돌려주고(마지막 값은 반복), 그 밖의 요청은 other를 돌려준다. */
-function open(path: string, me: (Me | number)[], other: () => Response = () => Response.json([])) {
+function open(path: string, me: (Me | number | Promise<Me>)[], other: () => Response = () => Response.json([])) {
   const queue = [...me];
   const fetch = vi.fn(async (url: string) => {
     if (url !== "/api/me") return other();
-    const next = queue.length > 1 ? queue.shift()! : queue[0];
+    const next = await (queue.length > 1 ? queue.shift()! : queue[0]);
     if (next === 0) throw new TypeError("Failed to fetch");
     return typeof next === "number" ? fail(next) : Response.json(next);
   });
@@ -84,13 +84,29 @@ test("사용 중 권한 회수", async () => {
 });
 
 test("권한이 그대로인데 403이면 한 번만 확인하고 화면을 유지", async () => {
-  const { meCalls } = open("/", [viewer], () => fail(403));
+  let answer!: (me: Me) => void;
+  const { meCalls } = open("/", [viewer, new Promise<Me>((resolve) => { answer = resolve; })], () => fail(403));
   const title = await heading("발언 조회");
   await callApi();
-  await act(async () => { await new Promise((done) => setTimeout(done, 20)); });
   expect(meCalls()).toBe(2);
   // 화면을 새로 만들면 첫 요청이 다시 나가 403이 반복된다.
   expect(screen.getByRole("heading", { level: 1 })).toBe(title);
+  await act(async () => answer({ ...viewer, email: "new@example.com" }));
+  expect(await screen.findByText("new@example.com")).toBeVisible();
+  expect(meCalls()).toBe(2);
+  expect(screen.getByRole("heading", { level: 1 })).toBe(title);
+});
+
+test.each([["연결 실패", 0], ["서버 오류", 500]])("권한을 다시 확인하다 %s가 나면 화면을 가림", async (_, status) => {
+  open("/", [viewer, status, none], () => fail(403));
+  await heading("발언 조회");
+  await callApi();
+  const retry = await screen.findByRole("button", { name: "다시 시도" });
+  expect(screen.getByRole("alert")).not.toBeEmptyDOMElement();
+  expect(screen.queryByRole("heading", { name: "발언 조회" })).not.toBeInTheDocument();
+  expect(screen.queryByRole("navigation")).not.toBeInTheDocument();
+  await userEvent.click(retry);
+  expect(await screen.findByText("권한이 없습니다. 관리자에게 문의하세요.")).toBeVisible();
 });
 
 test("서버 연결 실패", async () => {

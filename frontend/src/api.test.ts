@@ -98,6 +98,25 @@ describe("useLoad", () => {
     expect(load.mock.calls).toEqual([[1], [2], [2]]);
   });
 
+  test("A → B → A로 돌아오면 이전 A 결과를 다시 쓰지 않음", async () => {
+    const pending = [deferred<string>(), deferred<string>(), deferred<string>()];
+    let calls = 0;
+    const { result, rerender } = renderHook(
+      ({ id }) => useLoad(() => pending[calls++].promise, [id]),
+      { initialProps: { id: "A" } },
+    );
+    await act(async () => pending[0].resolve("이전 A"));
+    expect(result.current).toMatchObject({ data: "이전 A", loading: false });
+    rerender({ id: "B" });
+    rerender({ id: "A" });
+    expect(result.current.loading).toBe(true);
+    expect(result.current.data).toBeUndefined();
+    await act(async () => pending[1].resolve("늦은 B"));
+    expect(result.current.loading).toBe(true);
+    await act(async () => pending[2].resolve("새 A"));
+    expect(result.current).toMatchObject({ data: "새 A", loading: false });
+  });
+
   test("다시 읽기에 실패해도 보이던 결과를 유지", async () => {
     const load = vi.fn().mockResolvedValueOnce("목록").mockRejectedValueOnce(new ApiError(500, "실패"));
     const { result } = renderHook(() => useLoad<string>(load, []));

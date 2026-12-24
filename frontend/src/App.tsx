@@ -20,8 +20,8 @@ export default function App() {
   });
 
   if (loggedOut) return <LoginPage />;
-  // 권한을 다시 읽는 동안에도 화면을 유지한다. 화면을 새로 만들면 403이 반복될 수 있다.
-  if (!me) {
+  // 권한을 다시 읽는 동안에는 화면을 유지한다(새로 만들면 403이 반복될 수 있다). 확인에 실패하면 가린다.
+  if (!me || error) {
     return (
       <main className="gate">
         {error && <p className="notice notice-error" role="alert">{error.message}</p>}

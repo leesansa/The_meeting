@@ -159,24 +159,27 @@ interface Loaded<T> {
 
 /** deps가 바뀌면 이전 결과를 지우고 다시 읽는다. reload()는 새 결과가 올 때까지 이전 결과를 남긴다. */
 export function useLoad<T>(load: () => Promise<T>, deps: unknown[]): Loaded<T> {
-  const [reloads, setReloads] = useState(0);
-  const [result, setResult] = useState<{ data?: T; error?: ApiError; deps: unknown[]; reloads: number }>();
-  const shown = result?.deps.every((dep, i) => Object.is(dep, deps[i])) ? result : undefined;
+  // run은 요청 한 번을 뜻한다. reload()는 deps 배열을 그대로 두고, deps가 바뀌면 배열도 새것이 된다.
+  const [run, setRun] = useState({ deps });
+  const [result, setResult] = useState<{ run: { deps: unknown[] }; data?: T; error?: ApiError }>();
+  const shown = result?.run.deps === run.deps ? result : undefined;
+
+  if (deps.some((dep, i) => !Object.is(dep, run.deps[i]))) setRun({ deps });
 
   useEffect(() => {
     let current = true;
     load().then(
-      (data) => { if (current) setResult({ data, deps, reloads }); },
-      (error: ApiError) => { if (current) setResult({ data: shown?.data, error, deps, reloads }); },
+      (data) => { if (current) setResult({ run, data }); },
+      (error: ApiError) => { if (current) setResult({ run, data: shown?.data, error }); },
     );
     return () => { current = false; };
-    // oxlint-disable-next-line react-hooks/exhaustive-deps -- load는 렌더링마다 새 함수라서 deps로만 판단한다.
-  }, [...deps, reloads]);
+    // oxlint-disable-next-line react-hooks/exhaustive-deps -- load는 렌더링마다 새 함수라서 run으로만 판단한다.
+  }, [run]);
 
   return {
     data: shown?.data,
     error: shown?.error,
-    loading: shown?.reloads !== reloads,
-    reload: () => setReloads((n) => n + 1),
+    loading: result?.run !== run,
+    reload: () => setRun((r) => ({ ...r })),
   };
 }

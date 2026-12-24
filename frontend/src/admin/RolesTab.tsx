@@ -1,27 +1,32 @@
 import { useEffect, useState } from "react";
 import { api, ROLE_LABELS, useLoad, type Person, type Role } from "../api";
-import { ChangeNotice, LoadState } from "./notices";
+import { ChangeNotices, LoadState } from "./notices";
 import { useChange } from "./useChange";
 
 const ROLES = Object.keys(ROLE_LABELS) as Role[];
 
-export default function RolesTab() {
+export default function RolesTab({ active }: { active: boolean }) {
   const [input, setInput] = useState("");
   const [query, setQuery] = useState("");
   const wanted = input.trim();
-  const people = useLoad(() => api.send<(Person & { role: Role })[]>("POST", "/api/admin/roles/search", { query }), [query]);
-  const { change, notice, locked } = useChange(people);
+  // 다른 탭에서는 읽지 않고, 돌아오면 옛 값 없이 새로 읽는다.
+  const people = useLoad(
+    async () => (active ? api.send<(Person & { role: Role })[]>("POST", "/api/admin/roles/search", { query }) : undefined),
+    [query, active],
+  );
+  const { change, notices, locked } = useChange(people);
 
   useEffect(() => {
     const timer = setTimeout(() => setQuery(wanted), 300);
     return () => clearTimeout(timer);
   }, [wanted]);
 
+  if (!active) return null;
   // 입력이 바뀌면 이전 검색어의 결과를 보여주지 않는다.
   const shown = wanted === query ? people : { ...people, data: undefined, error: undefined };
   return (
     <>
-      <ChangeNotice notice={notice} />
+      <ChangeNotices notices={notices} />
       <label className="field role-query">
         이름 또는 이메일로 찾기
         <input className="input" autoComplete="off" value={input} onChange={(e) => setInput(e.target.value)} />
@@ -48,7 +53,9 @@ export default function RolesTab() {
                       disabled={locked(p.id)}
                       onChange={(e) => {
                         const role = e.target.value;
-                        change(p.id, () => api.send("PATCH", `/api/admin/people/${p.id}/role`, { expected: p.role, role }));
+                        change(p.id, `${p.name} (${p.email})`, () => api.send(
+                          "PATCH", `/api/admin/people/${p.id}/role`, { expected: p.role, role },
+                        ));
                       }}
                     >
                       {ROLES.map((role) => <option key={role} value={role}>{ROLE_LABELS[role]}</option>)}

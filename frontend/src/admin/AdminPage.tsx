@@ -30,9 +30,10 @@ export default function AdminPage() {
         {TABS.map(([path, label]) => <NavLink key={path} to={`/admin/${path}`}>{label}</NavLink>)}
       </nav>
       <div className="tab">
-        {tab === "channels" && <ChannelsTab channels={channels} />}
-        {tab === "roles" && <RolesTab />}
-        {tab === "identities" && <IdentitiesTab />}
+        {/* 변경하는 탭은 떠나도 남겨 둔다. 없애면 진행 중인 변경의 잠금과 안내가 사라진다. */}
+        <ChannelsTab channels={channels} active={tab === "channels"} />
+        <RolesTab active={tab === "roles"} />
+        <IdentitiesTab active={tab === "identities"} />
         {tab === "logs" && <LogsTab />}
         {tab === "runs" && <RunsTab runs={runs} />}
       </div>

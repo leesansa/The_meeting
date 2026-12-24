@@ -26,7 +26,7 @@ function valueText(key: string, value: unknown, options?: SearchOptions): string
         return channel ? `${PLATFORM_LABELS[channel.platform]} #${channel.name}` : `#${id}`;
       }).join(", ");
     case "platforms":
-      if (!Array.isArray(value) || !value.every((p) => Object.hasOwn(PLATFORM_LABELS, p))) return;
+      if (!Array.isArray(value) || !value.every((p) => typeof p === "string" && Object.hasOwn(PLATFORM_LABELS, p))) return;
       return value.map((p: Platform) => PLATFORM_LABELS[p]).join(", ");
     case "role":
       return typeof value === "string" && Object.hasOwn(ROLE_LABELS, value) ? ROLE_LABELS[value as Role] : undefined;
@@ -61,7 +61,12 @@ export default function LogsTab() {
       {!!logs.data?.length && (
         <>
           <p className="muted">최근 100건까지 보입니다.</p>
-          {options.error && <p className="notice notice-warn">사람과 채널 이름을 불러오지 못해 번호로 표시합니다.</p>}
+          {options.error && (
+            <div className="notice notice-warn" role="alert">
+              <p>사람과 채널 이름을 불러오지 못해 번호로 표시합니다. {options.error.message}</p>
+              <button className="btn-text" onClick={options.reload} disabled={options.loading}>다시 시도</button>
+            </div>
+          )}
           <div className="table-wrap">
             <table className="table">
               <thead><tr><th>시각 (한국 시간)</th><th>사람</th><th>작업</th><th>조건</th></tr></thead>

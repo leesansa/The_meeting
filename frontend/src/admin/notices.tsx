@@ -13,11 +13,13 @@ export function LoadState({ of, what }: { of: Loaded<unknown>; what: string }) {
   return of.data ? null : <p className="muted" role="status">불러오는 중입니다.</p>;
 }
 
-export function ChangeNotice({ notice }: { notice?: Notice }) {
-  if (!notice) return null;
+export function ChangeNotices({ notices }: { notices: Notice[] }) {
+  if (!notices.length) return null;
   return (
-    <p className={`notice notice-${notice.kind} change-notice`} role={notice.kind === "info" ? "status" : "alert"}>
-      {notice.text}
-    </p>
+    <div className="change-notices">
+      {notices.map((n) => (
+        <p key={n.key} className={`notice notice-${n.kind}`} role={n.kind === "info" ? "status" : "alert"}>{n.text}</p>
+      ))}
+    </div>
   );
 }

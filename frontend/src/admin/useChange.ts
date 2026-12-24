@@ -3,6 +3,7 @@ import type { ApiError, useLoad } from "../api";
 
 export type Loaded<T> = ReturnType<typeof useLoad<T>>;
 export interface Notice {
+  key: Key;
   kind: "info" | "warn" | "error";
   text: string;
 }
@@ -14,18 +15,20 @@ const CONFLICT = "다른 관리자가 먼저 바꿔서 적용하지 않았습니
 export function useChange({ loading, error, reload }: Loaded<unknown>) {
   const [sending, setSending] = useState<Key[]>([]);
   const [reading, setReading] = useState<Key[]>([]);
-  const [notice, setNotice] = useState<Notice>();
+  const [notices, setNotices] = useState<Notice[]>([]);
 
   // 다시 읽기에 실패하면 화면에 옛 값이 남아 있으므로 잠금을 풀지 않는다.
   if (reading.length && !loading && !error) setReading([]);
 
-  function change(key: Key, send: () => Promise<void>, success?: string) {
-    setNotice(undefined);
+  function change(key: Key, label: string, send: () => Promise<void>, success?: string) {
+    const notify = (kind: Notice["kind"], text: string) => setNotices((all) => [...all, { key, kind, text: `${label}: ${text}` }]);
+    // 겹쳐서 진행 중인 변경이 있으면 다른 항목의 결과를 남기고, 없으면 끝난 안내를 모두 지운다.
+    setNotices((all) => (sending.length ? all.filter((n) => n.key !== key) : []));
     setSending((keys) => [...keys, key]);
     send()
       .then(
-        () => { if (success) setNotice({ kind: "info", text: success }); },
-        (e: ApiError) => setNotice(e.status === 409 ? { kind: "warn", text: CONFLICT } : { kind: "error", text: e.message }),
+        () => { if (success) notify("info", success); },
+        (e: ApiError) => (e.status === 409 ? notify("warn", CONFLICT) : notify("error", e.message)),
       )
       .finally(() => {
         setSending((keys) => keys.filter((k) => k !== key));
@@ -34,5 +37,5 @@ export function useChange({ loading, error, reload }: Loaded<unknown>) {
       });
   }
 
-  return { change, notice, locked: (key: Key) => sending.includes(key) || reading.includes(key) };
+  return { change, notices, locked: (key: Key) => sending.includes(key) || reading.includes(key) };
 }

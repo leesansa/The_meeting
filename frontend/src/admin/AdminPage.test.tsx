@@ -80,6 +80,8 @@ const optionTexts = (select: HTMLElement) => within(select).getAllByRole("option
 const cells = () => within(screen.getByRole("table")).getAllByRole("row").slice(1)
   .map((r) => within(r).getAllByRole("cell").map((c) => c.textContent));
 
+const go = (name: string) => userEvent.click(screen.getByRole("link", { name }));
+
 afterEach(() => vi.useRealTimers());
 
 test("탭", async () => {
@@ -160,7 +162,7 @@ test("먼저 바뀐 경우", async () => {
     [`${CHANNELS}/1`]: [fail(409), done],
   });
   await userEvent.click(await screen.findByRole("checkbox"));
-  expect(await screen.findByRole("alert")).toHaveTextContent(CONFLICT);
+  expect(await screen.findByRole("alert")).toHaveTextContent(`Slack #dev: ${CONFLICT}`);
   expect(await screen.findByRole("checkbox", { checked: true })).toBeEnabled();
   // 다음 변경을 시작하면 이전 안내를 지운다.
   await userEvent.click(screen.getByRole("checkbox"));
@@ -202,6 +204,119 @@ test("변경 뒤 다시 읽지 못하면 읽을 때까지 잠금", async () => {
   expect(await screen.findByRole("checkbox", { checked: true })).toBeEnabled();
 });
 
+test("채널 저장 중과 다시 읽는 중에 탭을 옮겼다 돌아와도 잠금", async () => {
+  const save = later();
+  const reread = later();
+  open("channels", { [CHANNELS]: [channels(channel()), reread.reply], [`${CHANNELS}/1`]: [save.reply] });
+  await userEvent.click(await screen.findByRole("checkbox"));
+  await go("권한");
+  await go("수집 채널");
+  expect(screen.getByRole("checkbox")).toBeDisabled();
+  await save.answer(done);
+  await go("권한");
+  await go("수집 채널");
+  expect(screen.getByRole("checkbox")).toBeDisabled();
+  await reread.answer(channels(channel({ enabled: true })));
+  expect(screen.getByRole("checkbox")).toBeEnabled();
+  expect(screen.getByRole("checkbox")).toBeChecked();
+});
+
+test("채널을 다시 읽지 못했을 때 탭을 옮겼다 돌아와도 잠금", async () => {
+  open("channels", {
+    [CHANNELS]: [channels(channel()), fail(500), channels(channel({ enabled: true }))],
+    [`${CHANNELS}/1`]: [done],
+  });
+  await userEvent.click(await screen.findByRole("checkbox"));
+  await screen.findByRole("button", { name: "다시 시도" });
+  await go("권한");
+  await go("수집 채널");
+  expect(screen.getByRole("checkbox")).toBeDisabled();
+  await userEvent.click(screen.getByRole("button", { name: "다시 시도" }));
+  expect(await screen.findByRole("checkbox", { checked: true })).toBeEnabled();
+});
+
+const selectTabs = [
+  { tab: "roles", name: "권한", list: ROLES, path: "/api/admin/people/7/role", label: "김민수 (minsu@example.com)",
+    before: json([person("viewer")]), after: json([person("admin")]), pick: "관리자", old: "viewer", now: "admin" },
+  { tab: "identities", name: "계정 연결", list: IDENTITIES, path: `${IDENTITIES}/3`, label: "Discord minsu (9001)",
+    before: identities(candidate()), after: identities(candidate({ person_id: 8 })), pick: "이영희 (young@example.com)", old: "7", now: "8" },
+];
+
+test.each(selectTabs)("$name 저장 중과 다시 읽는 중에 탭을 옮겼다 돌아와도 잠금", async ({ tab, name, list, path, before, after, pick, old, now }) => {
+  const save = later();
+  const reread = later();
+  open(tab, { [list]: [before, before, reread.reply, after], [path]: [save.reply] });
+  await userEvent.selectOptions(await screen.findByRole("combobox"), pick);
+  await go("자동 실행");
+  await go(name);
+  const select = await screen.findByRole("combobox");
+  expect(select).toBeDisabled();
+  expect(select).toHaveValue(old);
+  await save.answer(done);
+  expect(select).toBeDisabled();
+  // 다시 읽는 중에 떠났다 돌아오면 새로 읽은 값만 보인다.
+  await go("자동 실행");
+  await go(name);
+  expect(await screen.findByRole("combobox")).toHaveValue(now);
+  expect(screen.getByRole("combobox")).toBeEnabled();
+  await reread.answer(before);
+  expect(screen.getByRole("combobox")).toHaveValue(now);
+});
+
+test.each(selectTabs)("$name 다시 읽지 못했을 때 탭을 옮겼다 돌아오면 옛 값을 보여주지 않음", async ({ tab, name, list, path, before, after, pick, now }) => {
+  open(tab, { [list]: [before, fail(500), fail(500), after], [path]: [done] });
+  await userEvent.selectOptions(await screen.findByRole("combobox"), pick);
+  await screen.findByRole("button", { name: "다시 시도" });
+  expect(screen.getByRole("combobox")).toBeDisabled();
+  await go("자동 실행");
+  await go(name);
+  const retry = await screen.findByRole("button", { name: "다시 시도" });
+  expect(screen.queryByRole("combobox")).not.toBeInTheDocument();
+  await userEvent.click(retry);
+  expect(await screen.findByRole("combobox")).toHaveValue(now);
+  expect(screen.getByRole("combobox")).toBeEnabled();
+});
+
+test.each(selectTabs)("$name 탭을 떠난 사이의 실패 안내와 새 값", async ({ tab, name, list, path, label, before, after, pick, now }) => {
+  const save = later();
+  open(tab, { [list]: [before, after], [path]: [save.reply] });
+  await userEvent.selectOptions(await screen.findByRole("combobox"), pick);
+  await go("자동 실행");
+  await save.answer(fail(409));
+  await go(name);
+  expect(await screen.findByRole("combobox")).toHaveValue(now);
+  expect(screen.getByRole("combobox")).toBeEnabled();
+  expect(screen.getByRole("alert")).toHaveTextContent(`${label}: ${CONFLICT}`);
+});
+
+test("겹친 변경의 결과가 서로 덮지 않음", async () => {
+  const [a, b, again] = [later(), later(), later()];
+  open("channels", {
+    [CHANNELS]: [channels(channel({ name: "a" }), channel({ id: 2, name: "b" }))],
+    [`${CHANNELS}/1`]: [a.reply, done],
+    [`${CHANNELS}/2`]: [b.reply, again.reply],
+  });
+  const box = (name: string) => screen.getByRole("checkbox", { name: `Slack #${name}` });
+  const alerts = () => screen.queryAllByRole("alert").map((e) => e.textContent);
+  await screen.findAllByRole("checkbox");
+  await userEvent.click(box("a"));
+  await userEvent.click(box("b"));
+  await b.answer(fail(409));
+  expect(alerts()).toEqual([`Slack #b: ${CONFLICT}`]);
+
+  // 같은 항목을 다시 바꾸면 그 항목의 안내를 지운다.
+  await userEvent.click(box("b"));
+  expect(alerts()).toEqual([]);
+  await again.answer(fail(409));
+  await a.answer(fail(500, "저장하지 못했습니다."));
+  expect(alerts()).toEqual([`Slack #b: ${CONFLICT}`, "Slack #a: 저장하지 못했습니다."]);
+
+  // 진행 중인 변경이 없을 때 새로 바꾸면 끝난 안내를 모두 지운다.
+  await userEvent.click(box("a"));
+  expect(alerts()).toEqual([]);
+  await vi.waitFor(() => expect(box("a")).toBeEnabled());
+});
+
 test("채널 목록 새로고침", async () => {
   const sync = later();
   const { sent } = open("channels", {
@@ -214,7 +329,7 @@ test("채널 목록 새로고침", async () => {
   await userEvent.click(button);
   expect(button).toBeDisabled();
   await sync.answer(done);
-  expect(await screen.findByText("채널 목록을 가져왔습니다. 새 채널은 꺼진 상태입니다.")).toBeVisible();
+  expect(await screen.findByText("Slack: 채널 목록을 가져왔습니다. 새 채널은 꺼진 상태입니다.")).toBeVisible();
   expect(await screen.findByRole("checkbox", { name: "Slack #dev" })).toBeVisible();
   expect(sent(`${CHANNELS}/sync/slack`)).toEqual([["POST", undefined]]);
   expect(button).toBeEnabled();
@@ -246,12 +361,16 @@ test("권한 변경", async () => {
 });
 
 test("권한 변경 실패는 서버의 값으로 되돌림", async () => {
-  open("roles", { [ROLES]: [json([person("viewer")])], "/api/admin/people/7/role": [fail(500)] });
+  const { count } = open("roles", {
+    [ROLES]: [json([person("viewer")]), json([person("none")])],
+    "/api/admin/people/7/role": [fail(500)],
+  });
   const select = await screen.findByRole("combobox");
   await userEvent.selectOptions(select, "관리자");
-  expect(await screen.findByRole("alert")).toHaveTextContent("서버에서 오류가 발생했습니다.");
+  expect(await screen.findByRole("alert")).toHaveTextContent("김민수 (minsu@example.com): 서버에서 오류가 발생했습니다.");
   await vi.waitFor(() => expect(select).toBeEnabled());
-  expect(select).toHaveValue("viewer");
+  expect(select).toHaveValue("none");
+  expect(count(ROLES)).toBe(2);
 });
 
 test("권한 찾기는 입력이 멈춘 뒤 요청하고 이전 응답을 버림", async () => {
@@ -281,6 +400,23 @@ test("권한 찾기는 입력이 멈춘 뒤 요청하고 이전 응답을 버림
   expect(screen.queryByText(none)).not.toBeInTheDocument();
   await latest.answer(json([]));
   expect(screen.getByText(none)).toBeVisible();
+});
+
+test("늦게 온 이전 검색 응답이 최신 결과를 덮지 않음", async () => {
+  vi.useFakeTimers({ toFake: ["setTimeout", "clearTimeout"] });
+  const wait = (ms: number) => act(async () => { await vi.advanceTimersByTimeAsync(ms); });
+  const old = later();
+  const latest = later();
+  const { sent } = open("roles", { [ROLES]: [json([]), old.reply, latest.reply] });
+  await wait(0);
+  for (const value of ["김", "이"]) {
+    fireEvent.change(screen.getByRole("textbox"), { target: { value } });
+    await wait(300);
+  }
+  expect(sent(ROLES).slice(1)).toEqual([["POST", { query: "김" }], ["POST", { query: "이" }]]);
+  await latest.answer(json([person("none", { id: 8, name: "이영희" })]));
+  await old.answer(json([person("viewer")]));
+  expect(cells().map(([name]) => name)).toEqual(["이영희"]);
 });
 
 test("계정 연결 해제", async () => {
@@ -316,6 +452,7 @@ const logs = [
   log(5, "link_identity", { to: 7, from: null, identity_id: 3 }),
   log(6, "purge", { days: null, role: "owner", person_id: "7" }),
   log(7, "view_digests", null),
+  log(8, "search", { platforms: [["slack"]] }),
 ];
 
 test("조회 기록의 작업과 조건", async () => {
@@ -329,15 +466,19 @@ test("조회 기록의 작업과 조건", async () => {
     ["계정 연결 변경", "계정 #3 · 이전: (연결 안 함) · 이후: 김민수"],
     ["purge", 'person_id: "7" · role: "owner" · days: null'],
     ["주간 자료 보기", ""],
+    ["발언 조회", 'platforms: [["slack"]]'],
   ]);
   expect(cells()[0].slice(0, 2)).toEqual(["2026-12-18 14:02", "김민수"]);
   expect(screen.getByRole("columnheader", { name: "시각 (한국 시간)" })).toBeVisible();
 });
 
 test("이름을 읽지 못해도 기록은 표시", async () => {
-  open("logs", { [LOGS]: [json(logs)], [OPTIONS]: [fail(500)] });
-  expect(await screen.findByText(/이름을 불러오지 못해 번호로 표시합니다/)).toBeVisible();
+  open("logs", { [LOGS]: [json(logs)], [OPTIONS]: [fail(500), json({ people: [{ id: 7, name: "김민수" }], channels: [] })] });
+  expect(await screen.findByText(/이름을 불러오지 못해 번호로 표시합니다\. 서버에서 오류가 발생했습니다/)).toBeVisible();
   expect(await screen.findByText(/사람: #7 .*채널: #1, #99/)).toBeVisible();
+  await userEvent.click(screen.getByRole("button", { name: "다시 시도" }));
+  expect(await screen.findByText(/사람: 김민수 .*채널: #1, #99/)).toBeVisible();
+  expect(screen.queryByText(/번호로 표시합니다/)).not.toBeInTheDocument();
 });
 
 test("이름표", async () => {

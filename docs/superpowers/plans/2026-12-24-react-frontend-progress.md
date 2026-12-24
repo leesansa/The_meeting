@@ -1,6 +1,6 @@
 # React 조회 화면 진행 기록
 
-- 브랜치: `feature/react-frontend` (`main`으로 PR, 병합은 사용자가 요청할 때)
+- 브랜치: `feature/react-frontend` ([PR 11](https://github.com/leesansa/The_meeting/pull/11)로 `main`에 병합됨)
 - [설계](../specs/2026-12-24-react-frontend-design.md) · [구현 계획](2026-12-24-react-frontend.md)
 - 분담, 검토, 커밋 규칙은 [CLAUDE.md](../../../CLAUDE.md)의 "에이전트 분담과 검토"를 따른다.
 
@@ -21,13 +21,14 @@
 최종 결과: 서버 테스트 423건 통과(Docker가 없어 10건 건너뜀), 화면 테스트 106건 통과, 빌드와 린트 정상. 한글 Windows에서는 `tests/test_backup.py`가 인코딩 때문에 실패하므로 `PYTHONUTF8=1`로 돌린다.
 개발용 로그인과 가짜 데이터로 FastAPI(빌드된 화면 제공)와 MySQL 8.0.46을 연결해 Chromium 브라우저에서 확인했다. 발언 검색, 주간 자료 표시, 관리 화면의 채널 변경·충돌 안내·계정 연결·조회 기록이 동작했다. 1280px에서는 세 화면, 375px에서는 발언 조회와 주간 자료, 768px에서는 자동 실행 탭을 봤다.
 마지막 전체 검토는 사용자 요청에 따라 아스트라와 Claude가 번갈아 했다. 아스트라가 중요 지적 4건을 냈고, 수정은 아스트라가, 수정 검토는 Claude가 했다. 아스트라가 수정 뒤에 다시 검토하지는 않았다.
-남은 일은 PR 병합, Docker 이미지 빌드 확인, 운영 서버 전환이다.
+PR마다 GitHub Actions(`.github/workflows/docker.yml`)가 Compose 테스트 10건, 운영 이미지 빌드, 마이그레이션, 화면 서버 응답을 가짜 설정값으로 확인한다. `a2c7b4e`에서 모두 통과했다.
+남은 일은 운영 서버 전환이다. 절차는 [google-cloud.md](../../google-cloud.md)의 "기존 운영 서버의 조회 화면 전환"에 있다.
 
-**아직 확인하지 않은 것:** 실제 Slack 로그인(운영 주소 필요), Docker 이미지 빌드와 Compose 실행(로그인 비밀값이 `webapp`에만 가는지 포함), 문서의 운영 전환·복구 명령, Firefox·Safari·스크린리더, 달력 팝업과 일부 브라우저의 선택 목록에 남을 수 있는 기본 파란색
+**아직 확인하지 않은 것:** 실제 Slack 로그인(운영 주소 필요), 스케줄러·Caddy·백업 컨테이너의 실제 실행, 문서의 운영 전환·복구 명령, Firefox·Safari·스크린리더, 달력 팝업과 일부 브라우저의 선택 목록에 남을 수 있는 기본 파란색
 
 ## 이어서 하는 방법
 
-1. `git switch feature/react-frontend && git pull`
+1. `git switch main && git pull`
 2. 환경 준비
    - **클라우드(Claude Code 웹):** 세션이 시작될 때 `.claude/settings.json`의 훅이 `scripts/cloud-setup.sh`를 실행한다. Python 가상환경, npm 패키지, 테스트용 MySQL(3306), Codex CLI를 준비한다. 실패한 항목은 출력에 `[실패]`로 나온다. 세션이 다른 브랜치에서 시작됐다면 1번 뒤에 `bash scripts/cloud-setup.sh`를 직접 실행한다. 이 스크립트는 아직 실제 클라우드에서 시험하지 않았다.
    - **로컬:** `python -m venv .venv`, `.venv/bin/python -m pip install -e '.[dev]'`(Windows는 `.venv/Scripts/python`), `npm --prefix frontend ci`. 테스트 DB는 [setup.md 6절](../../setup.md). 기본 접속 정보와 다르면 `MEETING_TEST_DATABASE_URL`로 지정한다.

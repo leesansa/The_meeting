@@ -137,27 +137,48 @@ def test_times_and_warnings(admin_client, session, channel_id):
     assert all("주간 자료" not in w for w in data["warnings"])
 
 
-def test_cross_role_change(admin_client, viewer_id, session, sessions, monkeypatch):
-    session.execute(update(people).where(people.c.id == viewer_id).values(role="admin"))
+@pytest.mark.parametrize("bootstrap,change", [(False, "role"), (True, "role"), (True, "identity")])
+def test_cross_admin_change(admin_client, viewer_id, session, sessions, monkeypatch, bootstrap, change):
+    if bootstrap:
+        session.execute(update(people).values(role="viewer"))
+        emails = frozenset({"admin@x.com", "viewer@x.com"})
+        admin_client = make_client(sessions, "admin@x.com", admin_emails=emails)
+        other = make_client(sessions, "viewer@x.com", admin_emails=emails)
+    else:
+        session.execute(update(people).where(people.c.id == viewer_id).values(role="admin"))
+        other = make_client(sessions, "viewer@x.com")
     admin_id = session.scalar(select(people.c.id).where(people.c.email == "admin@x.com"))
+    if change == "identity":
+        left = ensure_identity(session, "discord", UserProfile("U1", "Kim", None))
+        right = ensure_identity(session, "discord", UserProfile("U2", "Lee", None))
     session.commit()
-    other = make_client(sessions, "viewer@x.com")
 
-    # 두 요청이 모두 관리자임을 확인한 뒤 서로의 권한을 동시에 회수한다.
+    # 양쪽 모두 자동 승격까지 끝내야 첫 요청이 상대방 행의 잠금을 시도할 수 있다.
     ready = Barrier(2, timeout=5)
     resolve = deps.resolve_role
 
-    def together(*args):
-        actor = resolve(*args)
+    def together(db, *args):
+        if bootstrap:
+            # 기본 격리 수준에서는 첫 upsert의 PK 끝 갭 잠금이 두 번째 승격부터 막는다.
+            db.connection(execution_options={"isolation_level": "READ COMMITTED"})
+        actor = resolve(db, *args)
         ready.wait()
         return actor
 
     monkeypatch.setattr(deps, "resolve_role", together)
-    body = {"expected": "admin", "role": "none"}
     with ThreadPoolExecutor(max_workers=2) as pool:
-        first = pool.submit(admin_client.patch, f"/api/admin/people/{viewer_id}/role", json=body)
-        second = pool.submit(other.patch, f"/api/admin/people/{admin_id}/role", json=body)
-        assert sorted([first.result().status_code, second.result().status_code]) == [204, 403]
+        if change == "role":
+            body = {"expected": "admin", "role": "none"}
+            first = pool.submit(admin_client.patch, f"/api/admin/people/{viewer_id}/role", json=body)
+            second = pool.submit(other.patch, f"/api/admin/people/{admin_id}/role", json=body)
+            expected = [204, 403]
+        else:
+            first = pool.submit(admin_client.patch, f"/api/admin/identities/{left}",
+                                json={"expected_person_id": None, "person_id": viewer_id})
+            second = pool.submit(other.patch, f"/api/admin/identities/{right}",
+                                 json={"expected_person_id": None, "person_id": admin_id})
+            expected = [204, 204]
+        assert sorted([first.result().status_code, second.result().status_code]) == expected
 
 
 def test_header_required(admin_client, collector):

@@ -107,6 +107,8 @@ def search_roles(body: RoleSearch, session: deps.DbSession, user: Admin):
 
 @router.patch("/people/{id}/role", status_code=204)
 def change_role(id: int, body: RoleChange, session: deps.DbSession, user: Admin):
+    # 자동 승격으로 먼저 잡은 본인 행의 잠금을 풀고 ID 순으로 다시 잠근다.
+    session.commit()
     with _admin_change():
         _lock_people(session, user.person_id, id)
         if not apply_role_change(session, (user.person_id, user.role), id, body.expected, body.role):
@@ -121,6 +123,8 @@ def identities(session: deps.DbSession, user: Admin):
 
 @router.patch("/identities/{id}", status_code=204)
 def link_identity(id: int, body: IdentityLink, session: deps.DbSession, user: Admin):
+    # 권한 변경과 마찬가지로 자동 승격과 계정 연결을 별도 트랜잭션으로 처리한다.
+    session.commit()
     with _admin_change():
         if body.person_id is not None and not _lock_people(session, user.person_id, body.person_id):
             raise HTTPException(404)

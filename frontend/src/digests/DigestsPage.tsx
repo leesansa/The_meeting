@@ -1,4 +1,4 @@
-import { useState } from "react";
+import { useRef, useState } from "react";
 import ReactMarkdown, { type Components } from "react-markdown";
 import remarkGfm from "remark-gfm";
 import { api, useLoad, type Digest } from "../api";
@@ -9,6 +9,8 @@ const components: Components = {
   h1: ({ children }) => <h2>{children}</h2>,
   h2: ({ children }) => <h3>{children}</h3>,
   h3: ({ children }) => <h4>{children}</h4>,
+  h4: ({ children }) => <h5>{children}</h5>,
+  h5: ({ children }) => <h6>{children}</h6>,
   a: ({ href, children }) => (
     /^https?:\/\//i.test(href ?? "") ? <a href={href} target="_blank" rel="noreferrer">{children}</a> : <>{children}</>
   ),
@@ -23,6 +25,7 @@ function weekLabel(weekStart: string): string {
 export default function DigestsPage() {
   const { data: digests, error, loading, reload } = useLoad(() => api.get<Digest[]>("/api/digests"), []);
   const [selectedId, setSelectedId] = useState<number>();
+  const article = useRef<HTMLElement>(null);
   const shown = digests?.find((d) => d.id === selectedId) ?? digests?.[0];
 
   function select(id: number) {
@@ -44,6 +47,8 @@ export default function DigestsPage() {
       {digests && !shown && <p>아직 만들어진 주간 자료가 없습니다.</p>}
       {digests && shown && (
         <div className="digests">
+          {/* 링크로 만들면 주소에 #이 붙고 방문 기록이 남는다. */}
+          <button className="btn-plain skip" onClick={() => article.current?.focus()}>본문으로 건너뛰기</button>
           <nav className="weeks" aria-label="주차">
             {digests.map((d) => (
               <button key={d.id} aria-current={d.id === shown.id ? "true" : undefined} onClick={() => select(d.id)}>
@@ -51,7 +56,7 @@ export default function DigestsPage() {
               </button>
             ))}
           </nav>
-          <article key={shown.id}>
+          <article key={shown.id} ref={article} tabIndex={-1}>
             <div className="digest-info">
               <p className="muted"><time dateTime={shown.period_end}>{dateTime(shown.period_end)}</time>까지의 대화 (한국 시간)</p>
               {shown.notion_url && (

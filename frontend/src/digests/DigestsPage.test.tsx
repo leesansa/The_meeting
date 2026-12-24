@@ -51,10 +51,23 @@ test("브라우저 시간대와 무관한 날짜와 시각", async () => {
 });
 
 test("제목 단계", async () => {
-  show(digest(1, { content_md: "# 주간 회의 자료\n\n## 1. 주요 논의\n\n### 결제\n" }));
+  show(digest(1, { content_md: "# 주간 회의 자료\n\n## 1. 주요 논의\n\n### 결제\n\n#### 일정\n\n##### 배포\n\n###### 담당\n" }));
   await screen.findByText("결제");
   expect(screen.getAllByRole("heading").map((h) => `${h.tagName} ${h.textContent}`))
-    .toEqual(["H1 주간 자료", "H2 주간 회의 자료", "H3 1. 주요 논의", "H4 결제"]);
+    .toEqual(["H1 주간 자료", "H2 주간 회의 자료", "H3 1. 주요 논의", "H4 결제", "H5 일정", "H6 배포", "H6 담당"]);
+});
+
+test("본문으로 건너뛰기", async () => {
+  show(digest(2, { notion_url: "https://www.notion.so/abc" }), digest(1, { week_start: "2026-12-07" }));
+  await screen.findByText("본문 2");
+  const before = [location.href, history.length];
+  await userEvent.tab();
+  expect(screen.getByRole("button", { name: "본문으로 건너뛰기" })).toHaveFocus();
+  await userEvent.keyboard("{Enter}");
+  expect(screen.getByRole("article")).toHaveFocus();
+  expect([location.href, history.length]).toEqual(before);
+  await userEvent.tab();
+  expect(screen.getByRole("link", { name: /Notion에서 열기/ })).toHaveFocus();
 });
 
 test("할 일 표", async () => {

@@ -111,7 +111,8 @@ test("늦게 온 이전 결과 무시", async () => {
 test("CSV는 검색한 조건으로", async () => {
   let file = "";
   vi.spyOn(HTMLAnchorElement.prototype, "click").mockImplementation(function (this: HTMLAnchorElement) { file = this.download; });
-  vi.stubGlobal("URL", Object.assign(URL, { createObjectURL: () => "blob:x", revokeObjectURL: () => {} }));
+  vi.spyOn(URL, "createObjectURL").mockReturnValue("blob:x");
+  vi.spyOn(URL, "revokeObjectURL").mockReturnValue();
   const { bodies } = open({ [SEARCH]: [() => found(row(1))], [EXPORT]: [() => new Response("csv")] });
   await ready();
   await userEvent.type(keyword(), "배포");
@@ -242,4 +243,22 @@ test("잘린 본문에만 더 보기", async () => {
   act(() => { window.dispatchEvent(new Event("resize")); });
   await userEvent.click(screen.getByRole("button", { name: "접기" }));
   expect(screen.getByText("본문 1")).toHaveClass("clamped");
+  expect(screen.getByRole("button", { name: "더 보기" })).toHaveFocus();
+});
+
+test("펼친 뒤 창을 넓혀 잘리지 않게 되면 접을 때 버튼을 없앰", async () => {
+  let height = 300;
+  vi.spyOn(Element.prototype, "scrollHeight", "get").mockImplementation(() => height);
+  vi.spyOn(Element.prototype, "clientHeight", "get").mockReturnValue(100);
+  open({ [SEARCH]: [() => found(row(1))] });
+  await ready();
+  await search();
+  await userEvent.click(await screen.findByRole("button", { name: "더 보기" }));
+  height = 100;
+  act(() => { window.dispatchEvent(new Event("resize")); });
+  screen.getByRole("button", { name: "접기" }).focus();
+  await userEvent.keyboard("{Enter}");
+  expect(screen.queryByRole("button", { name: /더 보기|접기/ })).not.toBeInTheDocument();
+  // 버튼이 사라져도 다음 Tab이 읽던 메시지에서 이어져야 한다.
+  expect(screen.getByRole("article")).toHaveFocus();
 });

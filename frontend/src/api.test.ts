@@ -86,6 +86,19 @@ describe("useLoad", () => {
     expect(result.current).toMatchObject({ data: "둘째", loading: false });
   });
 
+  test("조건이 바뀐 뒤 늦게 온 실패는 버림", async () => {
+    const first = deferred<string>();
+    const second = deferred<string>();
+    const { result, rerender } = renderHook(
+      ({ id }) => useLoad(() => (id === 1 ? first.promise : second.promise), [id]),
+      { initialProps: { id: 1 } },
+    );
+    rerender({ id: 2 });
+    await act(async () => second.resolve("둘째"));
+    await act(async () => first.reject(new ApiError(500, "실패")));
+    expect(result.current).toMatchObject({ data: "둘째", error: undefined, loading: false });
+  });
+
   test("조건이 바뀌면 이전 결과를 지우고, 이전 화면의 reload도 새 조건으로 읽음", async () => {
     const load = vi.fn(async (id: number) => `결과 ${id}`);
     const { result, rerender } = renderHook(({ id }) => useLoad(() => load(id), [id]), { initialProps: { id: 1 } });
@@ -113,6 +126,22 @@ describe("useLoad", () => {
     expect(result.current.data).toBeUndefined();
     await act(async () => pending[1].resolve("늦은 B"));
     expect(result.current.loading).toBe(true);
+    await act(async () => pending[2].resolve("새 A"));
+    expect(result.current).toMatchObject({ data: "새 A", loading: false });
+  });
+
+  test("같은 deps 배열을 다시 받아도 이전 결과를 다시 쓰지 않음", async () => {
+    const a = ["A"];
+    const pending = [deferred<string>(), deferred<string>(), deferred<string>()];
+    let calls = 0;
+    const { result, rerender } = renderHook(
+      ({ deps }) => useLoad(() => pending[calls++].promise, deps),
+      { initialProps: { deps: a } },
+    );
+    await act(async () => pending[0].resolve("이전 A"));
+    rerender({ deps: ["B"] });
+    rerender({ deps: a });
+    expect(result.current).toMatchObject({ data: undefined, loading: true });
     await act(async () => pending[2].resolve("새 A"));
     expect(result.current).toMatchObject({ data: "새 A", loading: false });
   });

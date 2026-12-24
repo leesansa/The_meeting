@@ -24,6 +24,10 @@ class Settings(BaseSettings):
     slack_bot_token: str = ""
     slack_workspace_domain: str = ""
     slack_team_id: str = ""  # 로그인 허용 워크스페이스 (T로 시작)
+    slack_client_id: str = ""
+    slack_client_secret: str = ""
+    session_secret: str = ""
+    public_url: str = ""
     admin_emails: frozenset[str] = frozenset()
     env: Literal["dev", "prod"] = "prod"
     dev_login_email: str | None = None
@@ -54,6 +58,11 @@ class Settings(BaseSettings):
     ops_slack_channel: str = ""  # 실패 알림을 보낼 Slack 채널 ID (비우면 로그에만 남김)
     digest_retry_minutes: int = 60
     digest_max_retries: int = 3
+
+    @field_validator("public_url")
+    @classmethod
+    def _strip_public_url(cls, v: str) -> str:
+        return v.strip().rstrip("/")
 
     @field_validator("slack_team_id")
     @classmethod

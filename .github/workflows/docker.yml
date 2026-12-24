@@ -1,0 +1,60 @@
+# 운영 이미지와 Compose 설정 검사. 가짜 설정값만 쓰고, 밖으로 배포하지 않는다.
+name: Docker
+on:
+  pull_request:
+  push:
+    branches: [main]
+
+permissions:
+  contents: read
+
+jobs:
+  compose:
+    runs-on: ubuntu-24.04
+    timeout-minutes: 20
+    defaults:
+      run:
+        shell: bash  # 파이프 앞쪽 명령의 실패도 잡는다
+    steps:
+      - uses: actions/checkout@v7
+        with:
+          persist-credentials: false
+      - uses: actions/setup-python@v7
+        with:
+          python-version: "3.13"
+      - name: Compose 설정 테스트
+        run: |
+          docker compose version
+          pip install -q -e '.[dev]'
+          pytest -q tests/test_compose_cloud.py
+      - name: 가짜 설정
+        id: env
+        run: |
+          cat > .env <<'ENV'
+          MYSQL_ROOT_PASSWORD=ci-root
+          MYSQL_APP_PASSWORD=ci-app
+          MEETING_ENV=prod
+          MEETING_SLACK_TEAM_ID=T000CI
+          MEETING_SLACK_CLIENT_ID=ci
+          MEETING_SLACK_CLIENT_SECRET=ci
+          MEETING_SESSION_SECRET=ci-only-not-a-real-secret-0123456789
+          MEETING_PUBLIC_URL=https://meeting.example.com
+          ENV
+      - name: 운영 이미지 빌드
+        run: docker compose -f compose.prod.yml build webapp
+      - name: 마이그레이션과 화면 서버 실행
+        run: |
+          docker compose -f compose.prod.yml run --rm migrate
+          docker compose -f compose.prod.yml up -d --wait --wait-timeout 120 webapp
+          check() {  # 경로, 기대하는 상태 코드, 본문에 있어야 할 글자
+            code=$(curl -sS -o body -w '%{http_code}' "http://127.0.0.1:8501$1")
+            echo "$1 $code"
+            [ "$code" = "$2" ]
+            grep -qF "$3" body
+          }
+          check /api/health 200 '{"ok":true}'
+          check / 200 '<div id="root">'
+          check /api/me 401 detail
+      - name: 실패 원인 출력
+        if: failure() && steps.env.outcome == 'success'
+        run: docker compose -f compose.prod.yml logs --tail 100

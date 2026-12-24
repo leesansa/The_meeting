@@ -2,7 +2,7 @@
 
 Slack · Notion · Discord 대화를 모아 **매주 회의 자료를 자동으로 만들고**, **누가 언제 무슨 말을 했는지** 찾아보는 사내 시스템입니다.
 
-Python 3.11+ · MySQL 8 · SQLAlchemy / Alembic · Streamlit · APScheduler · 사내 LLM(OpenAI 호환 서버)
+Python 3.11+ · MySQL 8 · SQLAlchemy / Alembic · FastAPI · React / TypeScript / Vite (Node.js 24로 빌드) · APScheduler · 사내 LLM(OpenAI 호환 서버)
 
 **목차:** [할 수 있는 일](#할-수-있는-일) · [파이프라인 구조](#파이프라인-구조) · [DB 구조](#db-구조) · [주요 로직과 핵심 코드](#주요-로직과-핵심-코드) · [실행 방법](#실행-방법) · [문서](#문서) · [현재 상태](#현재-상태)
 
@@ -36,7 +36,7 @@ flowchart LR
 2. **저장:** 작성자 계정을 사람과 연결하고, 새 글과 수정, Slack·Discord의 삭제를 DB에 반영합니다.
 3. **활용:** 화면에서 검색하거나, 한 주의 대화를 LLM으로 요약해 회의 자료로 만듭니다.
 
-| 위치 (`src/meeting/`) | 역할 |
+| 위치 (기본 경로는 `src/meeting/`) | 역할 |
 |---|---|
 | `collectors/` | Slack, Discord, Notion 수집기 |
 | `domain.py` | 플랫폼에 상관없이 쓰는 `Message` 등 공통 형식 |
@@ -47,7 +47,8 @@ flowchart LR
 | `llm.py` | 사내 LLM 클라이언트 (외부 주소 차단) |
 | `jobs.py`, `scheduler.py` | 매일·매주 작업, 재시도, 실패 알림 |
 | `retention.py` | 보관 기간이 지난 메시지 삭제 |
-| `auth.py`, `webapp/` | 로그인·권한, Streamlit 화면 |
+| `auth.py`, `webapp/` | 로그인·권한, FastAPI API와 정적 파일 제공 |
+| 저장소 루트의 `frontend/` | React 조회·주간 자료·관리 화면 |
 | `db/` | 테이블 정의, 접속, Alembic 마이그레이션 |
 
 ## DB 구조
@@ -253,13 +254,13 @@ if role is not Role.ADMIN or actor_id is None or session.scalar(
 ```bash
 # 1. 설정 파일 만들기 (-n: 이미 있으면 덮어쓰지 않음)
 cp -n .env.example .env
-cp -n .streamlit/secrets.toml.example .streamlit/secrets.toml
 ```
 
-여기서 [docs/setup.md 1절](docs/setup.md)에 따라 Slack 앱을 만들고, 수집할 채널에 봇을 초대한 뒤 두 파일을 채우세요.
+여기서 [docs/setup.md 1절](docs/setup.md)에 따라 Slack 앱을 만들고, 수집할 채널에 봇을 초대한 뒤 `.env`를 채우세요. 값에 `$`나 `#`가 있으면 작은따옴표로 감싸세요.
 
-- `.env`: DB 주소, Slack 토큰, 워크스페이스 도메인과 ID, 관리자 이메일
-- `.streamlit/secrets.toml`: 화면 로그인용 Slack Client ID와 Secret, `redirect_uri`, `cookie_secret`
+### 로컬 첫 실행
+
+`.env`에 DB 주소, Slack 토큰, 워크스페이스 도메인과 ID를 입력합니다. 빈 DB에서 관리 화면을 열려면 개발용 로그인 이메일이 관리자 목록에 있어야 합니다. 아래 예제는 `MEETING_ADMIN_EMAILS='["admin@example.com"]'`을 사용합니다. 주소를 바꾸면 아래 `MEETING_DEV_LOGIN_EMAIL`도 맞추세요.
 
 ```bash
 # 2. DB (이미 쓰는 MySQL 8이 있으면 첫 줄 생략)
@@ -269,14 +270,24 @@ python -m venv .venv && .venv/bin/pip install -e .
 
 # 3. 채널 목록을 가져온 뒤, 관리 화면에서 수집할 채널 켜기
 .venv/bin/python -m meeting sync-channels slack
-.venv/bin/streamlit run src/meeting/webapp/app.py
+npm --prefix frontend ci && npm --prefix frontend run build
+MEETING_ENV=dev MEETING_DEV_LOGIN_EMAIL=admin@example.com .venv/bin/uvicorn meeting.webapp.server:create_app --factory --port 8501
+```
+
+http://127.0.0.1:8501 에서 **관리 → 수집 채널**을 열어 채널을 켜세요.
+
+```bash
 
 # 4. 다른 터미널에서: 지금 한 번 수집하고, 자동 실행 켜기
 .venv/bin/python -m meeting collect slack
 .venv/bin/python -m meeting scheduler
 ```
 
-Slack 로그인 없이 개발용으로 띄우는 방법은 [docs/setup.md 5절](docs/setup.md)에 있습니다.
+개발할 때는 서버와 `npm --prefix frontend run dev`를 각각 실행합니다. Slack 로그인 없이 실행하는 방법은 [docs/setup.md 5절](docs/setup.md)에 있습니다.
+
+### HTTPS 운영 실행
+
+[사내 서버 설치 안내 14절](docs/setup.md#14-운영-배포와-자동-실행)에 따라 HTTPS 프록시와 `MEETING_ENV=prod`를 사용합니다. 관리자 목록에는 실제 Slack 이메일을 넣습니다. 운영 로그인에는 `MEETING_SLACK_CLIENT_ID`, `MEETING_SLACK_CLIENT_SECRET`, `MEETING_SESSION_SECRET`(32자 이상), `MEETING_PUBLIC_URL`(HTTPS 주소에서 `/oauth2callback` 제외)이 필요합니다.
 
 | `python -m meeting` 명령 | 하는 일 |
 |---|---|
@@ -297,4 +308,4 @@ Slack 로그인 없이 개발용으로 띄우는 방법은 [docs/setup.md 5절](
 
 ## 현재 상태
 
-Google Cloud VM에서 시험용 Slack으로 동작을 확인했습니다. 2주 연속 자동 실행 확인이 남아 있고, 실제 사내 대화는 보안·개인정보 담당자의 승인 뒤에 연결합니다.
+이전 화면은 Google Cloud VM에서 시험용 Slack으로 확인했습니다. React 화면의 운영 로그인은 확인이 필요합니다. 2주 연속 자동 실행 확인이 남아 있고, 실제 사내 대화는 보안·개인정보 담당자의 승인 뒤에 연결합니다.

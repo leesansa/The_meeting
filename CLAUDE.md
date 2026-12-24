@@ -20,7 +20,7 @@
 
 ## 그 밖의 변경: 작업 브랜치와 PR
 
-- 대상: 코드(`src/`), 테스트(`tests/`), 설정(`pyproject.toml`, `docker-compose.yml`, `alembic.ini`, `.streamlit/`, `.env.example` 등), `CLAUDE.md`
+- 대상: 코드(`src/`), 테스트(`tests/`), 설정(`pyproject.toml`, `docker-compose.yml`, `alembic.ini`, `.env.example` 등), `CLAUDE.md`
 - 작업 브랜치에 커밋한 뒤 PR로 `main`에 반영합니다.
 - 푸시 전에 `pytest`를 돌려 통과를 확인합니다. MySQL이 필요하며, 자세한 내용은 `docs/setup.md`에 있습니다.
 - 병합은 사용자가 요청할 때만 합니다.
@@ -37,3 +37,24 @@
   5. **Deferred items**: 미뤄둔 작은 문제
   6. **다음 단계**
 - 비밀값(토큰, 비밀번호), 내부 호스트 주소, 실제 사내 대화 내용은 PR과 커밋에 넣지 않습니다.
+
+## 에이전트 분담과 검토
+
+구현 계획(`docs/superpowers/plans/`)을 진행할 때 따릅니다.
+
+- **백엔드는 GPT 아스트라가 전담합니다.** `src/`, `tests/`, `pyproject.toml`, `Dockerfile`, Compose, `deploy/`가 해당합니다. 구현도, 검토에서 나온 지적의 수정도 아스트라가 합니다.
+- **화면(`frontend/`)은 Claude 하위 에이전트가 만듭니다.** 단계마다 새 에이전트를 씁니다.
+- **모든 단계는 아스트라가 검토합니다.** 구현한 세션과 다른 새 세션에 읽기 전용으로 맡깁니다.
+- 순서: 구현 → 전체 테스트 → 커밋 → 검토 → 중요 지적 수정 → 재검토 → 다음 단계. 중요(Critical, Important) 지적이 남아 있으면 넘어가지 않습니다. 사소한 지적은 진행 기록에 적고 마지막 전체 검토에서 처리합니다.
+- 하위 에이전트와 아스트라는 커밋하지 않습니다. 커밋은 진행하는 세션이 위의 작성자 규칙대로 합니다.
+- 아스트라를 쓸 수 없으면 Claude가 대신하지 말고 사용자에게 알립니다.
+- 에이전트에게 `.env`와 `.streamlit/secrets.toml`을 열지 말라고 지시합니다.
+- 단계가 끝날 때마다 계획의 진행 기록(`...-progress.md`)을 고쳐 함께 커밋합니다. 다른 환경의 세션은 이 파일만 보고 이어서 합니다.
+
+| 명령 | 하는 일 |
+|---|---|
+| `bash scripts/test-all.sh` | 서버 테스트, 화면 테스트, 빌드, 린트를 동시에 실행 |
+| `bash scripts/astra.sh implement <지시서> <결과 파일> [세션 ID]` | 아스트라에 구현이나 수정을 맡김 |
+| `bash scripts/astra.sh review <지시서> <결과 파일>` | 아스트라에 읽기 전용 검토를 맡김 |
+
+진행 중인 작업: [React 조회 화면 진행 기록](docs/superpowers/plans/2026-12-24-react-frontend-progress.md)

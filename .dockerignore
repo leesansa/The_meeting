@@ -9,3 +9,5 @@ docs
 tests
 backups
 deploy
+frontend/node_modules
+frontend/dist

@@ -11,6 +11,7 @@ pytestmark = pytest.mark.skipif(not shutil.which("docker"), reason="Docker CLI ì
 PASSWORD = 'p@ss$x#1"q'
 ENV = {"MYSQL_ROOT_PASSWORD": "root-pw", "MYSQL_APP_PASSWORD": f"'{PASSWORD}'",
        "MEETING_PUBLIC_HOST": "meeting.example.com", "MEETING_SLACK_BOT_TOKEN": "xoxb-test",
+       "MEETING_SLACK_CLIENT_SECRET": "client-secret", "MEETING_SESSION_SECRET": "session-secret",
        "COMPOSE_FILE": "compose.prod.yml:compose.cloud.yml"}
 
 
@@ -45,6 +46,20 @@ def test_base_config_is_unchanged_without_cloud_file(tmp_path):
     assert "MEETING_BACKUP_DIR" not in base["scheduler"]["environment"] and not base["scheduler"].get("volumes")
 
 
+@pytest.mark.parametrize("files", ["compose.prod.yml", ENV["COMPOSE_FILE"]])
+def test_only_webapp_receives_login_secrets(tmp_path, files):
+    services = _services(tmp_path, ENV | {"COMPOSE_FILE": files})
+    web = services["webapp"]["environment"]
+    for key in ("MEETING_SLACK_CLIENT_SECRET", "MEETING_SESSION_SECRET"):
+        assert web[key] == ENV[key]
+        for name in ("scheduler", "migrate"):
+            assert services[name]["environment"][key] == ""
+    for name in ("scheduler", "migrate"):
+        for key in ("MEETING_DATABASE_URL", "MEETING_DB_HOST", "MEETING_DB_PORT",
+                    "MEETING_DB_USER", "MEETING_DB_PASSWORD", "MEETING_DB_NAME"):
+            assert services[name]["environment"][key] == web[key]
+
+
 def test_only_caddy_is_reachable_from_outside(services):
     outside = {(n, p["published"]) for n, s in services.items() for p in s.get("ports", [])
                if p.get("host_ip") != "127.0.0.1"}
@@ -76,3 +91,13 @@ def test_backup_folder_is_read_only_for_scheduler(services):
 def test_missing_public_host_stops_with_message(tmp_path):
     r = _config(tmp_path, {k: v for k, v in ENV.items() if k != "MEETING_PUBLIC_HOST"})
     assert r.returncode != 0 and "MEETING_PUBLIC_HOST" in r.stderr
+
+
+def test_webapp_serves_frontend(services):
+    web = services["webapp"]
+    assert web["command"] == ["uvicorn", "meeting.webapp.server:create_app", "--factory",
+                              "--host", "0.0.0.0", "--port", "8501"]
+    assert web["healthcheck"]["test"] == [
+        "CMD", "python", "-c", "import urllib.request; urllib.request.urlopen('http://127.0.0.1:8501/api/health')"
+    ]
+    assert all("secrets.toml" not in str(volume) for volume in web.get("volumes", []))

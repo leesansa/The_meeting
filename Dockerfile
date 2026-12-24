@@ -1,3 +1,8 @@
+FROM node:24-slim AS frontend
+WORKDIR /app/frontend
+COPY frontend/ ./
+RUN npm ci && npm run build
+
 # 사내 회의 자료 시스템: 조회 화면(webapp)과 스케줄러(scheduler)가 같은 이미지를 쓴다.
 FROM python:3.13-slim
 
@@ -6,7 +11,7 @@ WORKDIR /app
 
 COPY pyproject.toml alembic.ini ./
 COPY src ./src
-COPY .streamlit/config.toml ./.streamlit/config.toml
+COPY --from=frontend /app/frontend/dist /app/frontend/dist
 # 편집 가능 설치: migrate 명령이 /app/alembic.ini 를 찾는다
 RUN pip install -e . \
  && useradd --create-home --uid 10001 app

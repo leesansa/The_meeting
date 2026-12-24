@@ -1,0 +1,72 @@
+import { useEffect, useState } from "react";
+import { api, ROLE_LABELS, useLoad, type Person, type Role } from "../api";
+import { ChangeNotices, LoadState } from "./notices";
+import { useChange } from "./useChange";
+
+const ROLES = Object.keys(ROLE_LABELS) as Role[];
+
+export default function RolesTab({ active }: { active: boolean }) {
+  const [input, setInput] = useState("");
+  const [query, setQuery] = useState("");
+  const wanted = input.trim();
+  // 다른 탭에서는 읽지 않고, 돌아오면 옛 값 없이 새로 읽는다.
+  const people = useLoad(
+    async () => (active ? api.send<(Person & { role: Role })[]>("POST", "/api/admin/roles/search", { query }) : undefined),
+    [query, active],
+  );
+  const { change, notices, locked } = useChange(people);
+
+  useEffect(() => {
+    const timer = setTimeout(() => setQuery(wanted), 300);
+    return () => clearTimeout(timer);
+  }, [wanted]);
+
+  if (!active) return null;
+  // 입력이 바뀌면 이전 검색어의 결과를 보여주지 않는다.
+  const shown = wanted === query ? people : { ...people, data: undefined, error: undefined };
+  return (
+    <>
+      <ChangeNotices notices={notices} />
+      <label className="field role-query">
+        이름 또는 이메일로 찾기
+        <input className="input" autoComplete="off" value={input} onChange={(e) => setInput(e.target.value)} />
+      </label>
+      {!wanted && <p className="muted">권한이 있는 사람만 보입니다. 새로 권한을 주려면 이름이나 이메일로 찾으세요.</p>}
+      <LoadState of={shown} what="권한 목록을" />
+      {wanted && shown.data?.length === 0 && (
+        <p>찾는 사람이 없습니다. 한 번 이상 로그인했거나 Slack에서 수집된 사람만 나옵니다.</p>
+      )}
+      {!!shown.data?.length && (
+        <div className="table-wrap">
+          <table className="table">
+            <thead><tr><th>이름</th><th>이메일</th><th>권한</th></tr></thead>
+            <tbody>
+              {shown.data.map((p) => (
+                <tr key={p.id}>
+                  <td>{p.name}</td>
+                  <td>{p.email}</td>
+                  <td>
+                    <select
+                      className="input"
+                      aria-label={`${p.name} (${p.email}) 권한`}
+                      value={p.role}
+                      disabled={locked(p.id)}
+                      onChange={(e) => {
+                        const role = e.target.value;
+                        change(p.id, `${p.name} (${p.email})`, () => api.send(
+                          "PATCH", `/api/admin/people/${p.id}/role`, { expected: p.role, role },
+                        ));
+                      }}
+                    >
+                      {ROLES.map((role) => <option key={role} value={role}>{ROLE_LABELS[role]}</option>)}
+                    </select>
+                  </td>
+                </tr>
+              ))}
+            </tbody>
+          </table>
+        </div>
+      )}
+    </>
+  );
+}

@@ -1,5 +1,11 @@
 # 1단계 설치·운영 안내 (Slack 수집 + 조회 화면)
 
+저장소 루트에서 설정 파일을 먼저 만듭니다. 기존 파일은 그대로 유지됩니다.
+
+```bash
+cp -n .env.example .env
+```
+
 ## 1. Slack 앱 만들기 (Slack 워크스페이스 관리자)
 
 1. https://api.slack.com/apps 에서 **Create New App → From scratch**.
@@ -10,29 +16,41 @@
 
    같은 화면의 **User Token Scopes**에 넣으면 안 됩니다. 나중에 권한을 추가하면 **Reinstall to Workspace**를 눌러야 적용됩니다.
 3. **Install to Workspace** 후 `xoxb-` 로 시작하는 Bot Token을 `.env` 의 `MEETING_SLACK_BOT_TOKEN` 에 넣습니다. 워크스페이스 주소가 `https://acme.slack.com` 이면 `MEETING_SLACK_WORKSPACE_DOMAIN` 에 `acme` 를 넣습니다. 원문 링크를 만드는 데 쓰이고, 틀려도 오류가 나지 않으니 꼭 확인하세요.
-4. 로그인용: `.env` 의 `MEETING_SLACK_TEAM_ID` 에 회사 워크스페이스 ID(T로 시작)를 넣습니다. 브라우저 주소 `app.slack.com/client/T.../C...`에서 `T...`만 복사합니다. 다른 워크스페이스 계정이나 이메일 인증이 안 된 계정은 로그인이 거부됩니다. 이어서 **OAuth & Permissions → Redirect URLs** 에 조회 화면 주소 + `/oauth2callback` 을 추가한 뒤 **Save URLs** 를 누르고, **Basic Information** 의 Client ID(`숫자.숫자` 모양, App ID가 아님) / Client Secret 을 `.streamlit/secrets.toml` 에 넣습니다 (`.streamlit/secrets.toml.example` 참고).
+4. HTTPS 운영 로그인용(로컬 개발 로그인에서는 생략 가능): `.env` 의 `MEETING_SLACK_TEAM_ID` 에 회사 워크스페이스 ID(T로 시작)를 넣습니다. 브라우저 주소 `app.slack.com/client/T.../C...`에서 `T...`만 복사합니다. 다른 워크스페이스 계정이나 이메일 인증이 안 된 계정은 로그인이 거부됩니다. 로그인 설정도 `.env`에 넣습니다. 값에 `$`나 `#`가 있으면 작은따옴표로 감싸세요.
+   - **Basic Information**의 Client ID(`숫자.숫자`)와 Client Secret을 각각 `MEETING_SLACK_CLIENT_ID`, `MEETING_SLACK_CLIENT_SECRET`에 넣습니다.
+   - `MEETING_SESSION_SECRET`에는 `openssl rand -hex 32`로 만든 32자 이상의 난수를 넣습니다.
+   - `MEETING_PUBLIC_URL`에는 조회 화면의 HTTPS 주소만 넣습니다. **OAuth & Permissions → Redirect URLs**에는 이 주소에 `/oauth2callback`을 붙여 등록하고 **Save URLs**를 누릅니다.
 5. 수집할 채널마다 `/invite @앱이름` 으로 봇을 초대합니다.
 6. 수집하는 채널에는 **"이 채널은 회의 자료용으로 수집됩니다"** 라는 안내를 고정 메시지로 남깁니다.
 
 ## 2. 서버 준비
 
+`.env`에 DB 주소와 관리자 이메일을 입력합니다.
+
 ```bash
-cp .env.example .env            # DB 주소, Slack 토큰, 관리자 이메일 입력
-docker compose up -d mysql      # 또는 사내 MySQL 8.4 (utf8mb4) 사용
+docker compose up -d --wait mysql      # 또는 사내 MySQL 8.4 (utf8mb4) 사용
 python -m venv .venv && .venv/bin/pip install -e .
 .venv/bin/python -m meeting migrate
 ```
 
-- `MEETING_ADMIN_EMAILS` 는 JSON 배열입니다: `MEETING_ADMIN_EMAILS='["admin@company.com"]'`
+- `MEETING_ADMIN_EMAILS` 는 JSON 배열입니다: `MEETING_ADMIN_EMAILS='["admin@example.com"]'`
 - DB 접속 주소에는 반드시 `?charset=utf8mb4` 가 붙어야 합니다 (빠지면 자동으로 붙고, 다른 값이면 실행이 거부됩니다).
 - 주소 하나(`MEETING_DATABASE_URL`) 대신 항목별로 넣을 수도 있습니다: `MEETING_DATABASE_URL`을 비우고 `MEETING_DB_HOST`, `MEETING_DB_PORT`(기본 3306), `MEETING_DB_USER`, `MEETING_DB_PASSWORD`, `MEETING_DB_NAME`(기본 meeting)을 넣습니다. 비밀번호에 `@ / # :` 같은 기호가 있으면 이 방식을 쓰세요. 둘 다 있으면 `MEETING_DATABASE_URL`이 우선입니다.
 - `.env`에는 토큰과 비밀번호가 들어 있으니 서버 운영 계정만 읽게 하세요: `chmod 600 .env`
 
 ## 3. 채널 켜고 수집하기
 
+로컬 첫 실행에서는 Node.js 24로 화면을 빌드하고 개발용 로그인으로 실행합니다. 빈 DB에서 관리 화면을 열려면 `MEETING_DEV_LOGIN_EMAIL`이 `MEETING_ADMIN_EMAILS`에 있어야 합니다. 아래 명령은 2절의 예제 주소를 사용합니다.
+
 ```bash
 .venv/bin/python -m meeting sync-channels slack   # 공개 채널 목록 가져오기 (모두 꺼진 상태)
-.venv/bin/streamlit run src/meeting/webapp/app.py # 관리 화면에서 수집할 채널을 켬
+npm --prefix frontend ci && npm --prefix frontend run build
+MEETING_ENV=dev MEETING_DEV_LOGIN_EMAIL=admin@example.com .venv/bin/uvicorn meeting.webapp.server:create_app --factory --port 8501
+```
+
+http://127.0.0.1:8501 의 **관리 → 수집 채널**에서 수집할 채널을 켠 뒤 다른 터미널에서 실행합니다.
+
+```bash
 .venv/bin/python -m meeting collect slack         # 수집 (채널 하나라도 실패하면 종료 코드 1)
 ```
 
@@ -47,7 +65,19 @@ python -m venv .venv && .venv/bin/pip install -e .
 
 ## 5. 개발용 실행 (Slack 로그인 없이)
 
-`MEETING_ENV=dev MEETING_DEV_LOGIN_EMAIL=boss@x.com` 으로 실행하면 그 이메일로 로그인한 것처럼 동작합니다. `MEETING_ENV=prod`(기본값)에서는 무시됩니다.
+`MEETING_ENV=dev MEETING_DEV_LOGIN_EMAIL=admin@example.com` 으로 실행하면 그 이메일로 로그인한 것처럼 동작합니다. `MEETING_ENV=prod`(기본값)에서는 무시됩니다.
+
+관리 화면을 사용하려면 3절처럼 개발용 이메일을 관리자 목록에 넣습니다. 저장소 루트에서 터미널 두 개를 엽니다. 첫 번째에서 API 서버를 실행합니다.
+
+```bash
+MEETING_ENV=dev MEETING_DEV_LOGIN_EMAIL=admin@example.com .venv/bin/uvicorn meeting.webapp.server:create_app --factory --port 8501
+```
+
+두 번째에서 개발 서버를 실행하고 Vite가 출력한 주소를 엽니다. Vite가 API와 로그인 요청을 8501 포트로 전달하므로 미리 화면을 빌드할 필요가 없습니다.
+
+```bash
+npm --prefix frontend ci && npm --prefix frontend run dev
+```
 
 ## 6. 테스트
 
@@ -246,7 +276,11 @@ Notion은 채팅이 아니라서 **페이지 댓글**과 **페이지 생성·수
 
 사내 서버(또는 사내 클라우드 VM) 1대에 `mysql`, `webapp`(조회 화면), `scheduler`(자동 실행) 컨테이너를 띄웁니다. 사내 LLM(vLLM)은 7절대로 GPU 서버에 따로 둡니다.
 
-**준비물**: Docker와 Docker Compose, 이 저장소, `.env`(1~13절의 토큰과 설정), `.streamlit/secrets.toml`(1절 로그인 설정)
+**준비물**: Docker와 Docker Compose, 이 저장소, `.env`(1~13절의 토큰과 설정)
+
+운영에서는 `MEETING_ENV=prod`와 HTTPS 프록시를 사용합니다. 1절의 로그인 설정을 채우고 `MEETING_ADMIN_EMAILS`에 관리자의 실제 Slack 이메일을 넣습니다.
+
+기존 사내 서버는 [조회 화면 전환 순서](google-cloud.md#기존-운영-서버의-조회-화면-전환)를 따릅니다. 사내 저장소 폴더에서 운영 계정으로 `git`을 실행하고, 모든 `sudo docker compose`를 `docker compose -f compose.prod.yml`로 바꾸세요. 화면 확인에는 사내 HTTPS 주소를 사용합니다.
 
 1. `.env`에 DB 비밀번호 두 개를 넣습니다. 저장소에는 올리지 마세요.
 
@@ -255,7 +289,7 @@ Notion은 채팅이 아니라서 **페이지 댓글**과 **페이지 생성·수
    MYSQL_APP_PASSWORD=<앱 비밀번호>
    ```
 
-   DB 접속 정보는 Compose가 `mysql` 컨테이너 기준으로 항목별로 넘기므로(`MEETING_DB_*`), 비밀번호에 기호가 있어도 됩니다. 단, 비밀번호에 `$`가 있으면 Compose가 변수로 읽으니 값을 작은따옴표로 감싸세요(예: `MYSQL_APP_PASSWORD='ab$cd'`). `.env`는 `chmod 600 .env`로 운영 계정만 읽게 하세요.
+   DB 접속 정보는 Compose가 `mysql` 컨테이너 기준으로 항목별로 넘기므로(`MEETING_DB_*`), 비밀번호에 기호가 있어도 됩니다. 단, 로그인 설정이나 비밀번호에 `$`나 `#`가 있으면 값을 작은따옴표로 감싸세요(예: `MYSQL_APP_PASSWORD='ab$cd'`). `.env`는 `chmod 600 .env`로 운영 계정만 읽게 하세요.
 2. 실패 알림을 받을 **Slack 운영 채널**을 만들고(비공개도 됩니다) 봇을 `/invite @앱이름`으로 초대합니다.
    - Slack 앱의 **OAuth & Permissions → Bot Token Scopes**에 `chat:write`를 추가하고 **Reinstall to Workspace**를 누릅니다.
    - `.env`에 채널 ID(채널 정보 맨 아래, C로 시작)를 넣습니다: `MEETING_OPS_SLACK_CHANNEL=<채널 ID>`
@@ -269,9 +303,8 @@ Notion은 채팅이 아니라서 **페이지 댓글**과 **페이지 생성·수
    docker compose -f compose.prod.yml up -d webapp scheduler
    ```
 
-   - 조회 화면 컨테이너는 서버 자신(`127.0.0.1:8501`)에만 열립니다. 사내 리버스 프록시(nginx 등)에 **HTTPS** 주소(예: `https://meeting.<사내 도메인>`)를 만들어 `http://127.0.0.1:8501`로 넘기세요. Streamlit은 웹소켓을 쓰므로 프록시에서 웹소켓 업그레이드를 허용해야 합니다.
-   - 1절의 Redirect URL과 `.streamlit/secrets.toml`의 `redirect_uri`도 이 HTTPS 주소 + `/oauth2callback`으로 맞춥니다. Slack 로그인은 HTTPS 주소를 요구하고, 검색 결과와 로그인 쿠키가 사내망에서 암호화 없이 오가지 않게 하기 위해서입니다.
-   - `.streamlit/secrets.toml`이 서버에 없으면 Compose가 `webapp` 시작을 거부합니다. 먼저 파일을 만든 뒤 실행하세요.
+   - 조회 화면 컨테이너는 서버 자신(`127.0.0.1:8501`)에만 열립니다. 사내 리버스 프록시(nginx 등)에 **HTTPS** 주소(예: `https://meeting.<사내 도메인>`)를 만들어 `http://127.0.0.1:8501`로 넘기세요.
+   - `MEETING_PUBLIC_URL`은 이 HTTPS 주소로, Slack Redirect URL은 이 주소에 `/oauth2callback`을 붙인 값으로 맞춥니다. 운영 로그인 설정이 빠지면 화면 서버가 시작되지 않습니다.
    - MySQL 포트는 밖으로 열지 않습니다.
 4. 처음 한 번은 직접 돌려서 확인합니다.
 

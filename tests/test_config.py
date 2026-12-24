@@ -4,6 +4,16 @@ from sqlalchemy.engine import make_url
 from meeting.config import Settings
 
 
+def test_web_login_defaults_and_public_url(monkeypatch):
+    for key in ("MEETING_SLACK_CLIENT_ID", "MEETING_SLACK_CLIENT_SECRET",
+                "MEETING_SESSION_SECRET", "MEETING_PUBLIC_URL"):
+        monkeypatch.delenv(key, raising=False)
+    s = Settings(db_host="mysql", _env_file=None)
+    assert s.slack_client_id == s.slack_client_secret == s.session_secret == s.public_url == ""
+    s = Settings(db_host="mysql", public_url="https://example.org/", _env_file=None)
+    assert s.public_url == "https://example.org"
+
+
 @pytest.fixture(autouse=True)
 def _no_db_env(monkeypatch):
     for k in ("MEETING_DATABASE_URL", "MEETING_DB_HOST", "MEETING_DB_USER", "MEETING_DB_PASSWORD",

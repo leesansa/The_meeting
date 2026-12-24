@@ -6,3 +6,5 @@ __pycache__/
 .pytest_cache/
 .superpowers/
 /backups/
+frontend/node_modules/
+frontend/dist/

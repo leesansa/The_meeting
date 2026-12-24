@@ -1,0 +1,47 @@
+import { useEffect, useState } from "react";
+import { Navigate, Route, Routes } from "react-router-dom";
+import { api, FORBIDDEN, UNAUTHORIZED, useLoad, type Me } from "./api";
+import DeniedPage from "./DeniedPage";
+import LoginPage from "./LoginPage";
+import Shell from "./Shell";
+
+export default function App() {
+  const [loggedOut, setLoggedOut] = useState(false);
+  const { data: me, error, loading, reload } = useLoad(() => api.get<Me>("/api/me"), []);
+
+  useEffect(() => {
+    const logOut = () => setLoggedOut(true);
+    window.addEventListener(UNAUTHORIZED, logOut);
+    window.addEventListener(FORBIDDEN, reload);
+    return () => {
+      window.removeEventListener(UNAUTHORIZED, logOut);
+      window.removeEventListener(FORBIDDEN, reload);
+    };
+  });
+
+  if (loggedOut) return <LoginPage />;
+  // 권한을 다시 읽는 동안에도 화면을 유지한다. 화면을 새로 만들면 403이 반복될 수 있다.
+  if (!me) {
+    return (
+      <main className="gate">
+        {error && <p className="notice notice-error" role="alert">{error.message}</p>}
+        {error
+          ? <button className="btn" onClick={reload} disabled={loading}>다시 시도</button>
+          : <p className="muted" role="status">불러오는 중입니다.</p>}
+      </main>
+    );
+  }
+  if (me.role === "none") return <DeniedPage me={me} onLogout={() => setLoggedOut(true)} />;
+
+  return (
+    <Routes>
+      <Route element={<Shell me={me} onLogout={() => setLoggedOut(true)} />}>
+        <Route path="/" element={<h1>발언 조회</h1>} />
+        <Route path="/digests" element={<h1>주간 자료</h1>} />
+        {me.role === "admin" && <Route path="/admin" element={<Navigate to="/admin/channels" replace />} />}
+        {me.role === "admin" && <Route path="/admin/:tab" element={<h1>관리</h1>} />}
+        <Route path="*" element={<Navigate to="/" replace />} />
+      </Route>
+    </Routes>
+  );
+}

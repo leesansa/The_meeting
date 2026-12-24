@@ -1,0 +1,121 @@
+import { act, render, screen } from "@testing-library/react";
+import userEvent from "@testing-library/user-event";
+import { MemoryRouter, useLocation } from "react-router-dom";
+import { api, type Me } from "./api";
+import App from "./App";
+
+const viewer: Me = { email: "lead@example.com", role: "viewer", can_logout: true };
+const admin: Me = { ...viewer, role: "admin" };
+const none: Me = { ...viewer, role: "none" };
+const fail = (status: number) => Response.json({ detail: "x" }, { status });
+
+function Path() {
+  return <output data-testid="path">{useLocation().pathname}</output>;
+}
+
+/** /api/me는 me를 차례로 돌려주고(마지막 값은 반복), 그 밖의 요청은 other를 돌려준다. */
+function open(path: string, me: (Me | number)[], other: () => Response = () => Response.json([])) {
+  const queue = [...me];
+  const fetch = vi.fn(async (url: string) => {
+    if (url !== "/api/me") return other();
+    const next = queue.length > 1 ? queue.shift()! : queue[0];
+    if (next === 0) throw new TypeError("Failed to fetch");
+    return typeof next === "number" ? fail(next) : Response.json(next);
+  });
+  vi.stubGlobal("fetch", fetch);
+  render(<MemoryRouter initialEntries={[path]}><App /><Path /></MemoryRouter>);
+  return { meCalls: () => fetch.mock.calls.filter(([url]) => url === "/api/me").length };
+}
+
+const callApi = () => act(async () => { await api.get("/api/digests").catch(() => {}); });
+const heading = (name: string) => screen.findByRole("heading", { level: 1, name });
+const loginLink = () => screen.findByRole("link", { name: "Slack으로 로그인" });
+
+test("로그인 전에는 로그인 화면", async () => {
+  open("/", [401]);
+  expect(await loginLink()).toHaveAttribute("href", "/login");
+  expect(screen.getByText("팀장과 회의 담당자만 사용할 수 있습니다.")).toBeVisible();
+});
+
+test("다른 워크스페이스 오류 안내", async () => {
+  open("/?login_error=workspace", [401]);
+  expect(await screen.findByRole("alert")).toHaveTextContent("회사 Slack 워크스페이스 계정으로만 로그인할 수 있습니다.");
+});
+
+test("그 밖의 로그인 실패 안내", async () => {
+  open("/?login_error=failed", [401]);
+  expect(await screen.findByRole("alert")).toHaveTextContent("로그인하지 못했습니다. 다시 시도하세요.");
+});
+
+test("권한 없는 사람", async () => {
+  open("/", [none]);
+  expect(await screen.findByText("권한이 없습니다. 관리자에게 문의하세요.")).toBeVisible();
+  expect(screen.getByText(/lead@example\.com/)).toBeVisible();
+  expect(screen.queryByRole("navigation")).not.toBeInTheDocument();
+});
+
+test("조회자에게 관리 메뉴가 없음", async () => {
+  open("/admin/channels", [viewer]);
+  await heading("발언 조회");
+  expect(screen.getByTestId("path")).toHaveTextContent(/^\/$/);
+  expect(screen.queryByRole("link", { name: "관리" })).not.toBeInTheDocument();
+  expect(screen.getByRole("link", { name: "발언 조회" })).toHaveAttribute("aria-current", "page");
+});
+
+test("관리자는 /admin에서 채널 탭으로 이동", async () => {
+  open("/admin", [admin]);
+  await heading("관리");
+  expect(screen.getByTestId("path")).toHaveTextContent("/admin/channels");
+  expect(screen.getByRole("link", { name: "관리" })).toHaveAttribute("aria-current", "page");
+});
+
+test("사용 중 만료", async () => {
+  open("/", [viewer], () => fail(401));
+  await heading("발언 조회");
+  await callApi();
+  expect(await loginLink()).toBeVisible();
+});
+
+test("사용 중 권한 회수", async () => {
+  open("/", [viewer, none], () => fail(403));
+  await heading("발언 조회");
+  await callApi();
+  expect(await screen.findByText("권한이 없습니다. 관리자에게 문의하세요.")).toBeVisible();
+});
+
+test("권한이 그대로인데 403이면 한 번만 확인하고 화면을 유지", async () => {
+  const { meCalls } = open("/", [viewer], () => fail(403));
+  const title = await heading("발언 조회");
+  await callApi();
+  await act(async () => { await new Promise((done) => setTimeout(done, 20)); });
+  expect(meCalls()).toBe(2);
+  // 화면을 새로 만들면 첫 요청이 다시 나가 403이 반복된다.
+  expect(screen.getByRole("heading", { level: 1 })).toBe(title);
+});
+
+test("서버 연결 실패", async () => {
+  open("/", [0, viewer]);
+  const retry = await screen.findByRole("button", { name: "다시 시도" });
+  expect(screen.queryByRole("link", { name: "Slack으로 로그인" })).not.toBeInTheDocument();
+  await userEvent.click(retry);
+  expect(await heading("발언 조회")).toBeVisible();
+});
+
+test("로그아웃하면 로그인 화면", async () => {
+  open("/", [viewer], () => Response.json({ ok: true }));
+  await userEvent.click(await screen.findByRole("button", { name: "로그아웃" }));
+  expect(await loginLink()).toBeVisible();
+});
+
+test("로그아웃 실패 안내", async () => {
+  open("/", [viewer], () => fail(500));
+  await userEvent.click(await screen.findByRole("button", { name: "로그아웃" }));
+  expect(await screen.findByRole("alert")).toHaveTextContent("서버에서 오류가 발생했습니다.");
+  expect(screen.getByRole("button", { name: "로그아웃" })).toBeEnabled();
+});
+
+test("개발용 로그인에서는 로그아웃 버튼이 없음", async () => {
+  open("/", [{ ...viewer, can_logout: false }]);
+  await heading("발언 조회");
+  expect(screen.queryByRole("button", { name: "로그아웃" })).not.toBeInTheDocument();
+});

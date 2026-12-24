@@ -41,7 +41,6 @@ def slack_client(settings: Settings):
 
 @router.get("/login")
 async def login(request: Request):
-    request.session.clear()
     redirect_uri = request.app.state.settings.public_url + "/oauth2callback"
     try:
         return await request.app.state.slack.authorize_redirect(request, redirect_uri)
@@ -55,10 +54,9 @@ async def callback(request: Request):
         token = await request.app.state.slack.authorize_access_token(request)
     except LOGIN_ERRORS:
         return RedirectResponse("/?login_error=failed")
-    finally:
-        # Authlib의 state 검사가 끝난 뒤 이전 세션과 임시 데이터를 지운다.
-        request.session.clear()
 
+    # Authlib가 state를 확인하고 토큰 교환에 성공한 뒤에만 이전 세션을 지운다.
+    request.session.clear()
     claims = token.get("userinfo") or {}
     if not oidc_identity_ok(claims, request.app.state.settings.slack_team_id):
         return RedirectResponse("/?login_error=workspace")

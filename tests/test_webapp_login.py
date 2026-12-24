@@ -6,7 +6,7 @@ import pytest
 from joserfc.errors import JoseError
 from sqlalchemy import event
 from authlib.integrations.base_client import OAuthError
-from fastapi import Depends
+from fastapi import Depends, Request
 from fastapi.testclient import TestClient
 
 from meeting.db.tables import people
@@ -109,19 +109,65 @@ def test_short_session_secret_is_rejected(sessions):
 
 
 @pytest.fixture
-def client(sessions, monkeypatch, tmp_path):
+def authlib_client(sessions, monkeypatch, tmp_path):
     (tmp_path / "index.html").touch()
     (tmp_path / "assets").mkdir()
     app = create_app(prod_settings(), sessions, frontend_dir=tmp_path)
 
+    async def metadata():
+        return {"authorization_endpoint": "https://example.org/authorize"}
+
+    async def fetch(**kwargs):
+        return {"userinfo": {"email": "User@x.com", "email_verified": True,
+                             "https://slack.com/team_id": "T123"}}
+
+    monkeypatch.setattr(app.state.slack, "load_server_metadata", metadata)
+    monkeypatch.setattr(app.state.slack, "fetch_access_token", fetch)
+    return TestClient(app, base_url="https://testserver", follow_redirects=False)
+
+
+@pytest.fixture
+def client(authlib_client, monkeypatch):
     async def token(request):
         if "error" in request.query_params:
             raise OAuthError(error="access_denied")
         return {"userinfo": {"email": "User@x.com", "email_verified": True,
                              "https://slack.com/team_id": request.query_params.get("team", "T123")}}
 
-    monkeypatch.setattr(app.state.slack, "authorize_access_token", token)
-    return TestClient(app, base_url="https://testserver", follow_redirects=False)
+    monkeypatch.setattr(authlib_client.app.state.slack, "authorize_access_token", token)
+    return authlib_client
+
+
+@pytest.mark.parametrize("query", ["code=x&state=unknown", "error=access_denied"])
+@pytest.mark.parametrize("logged_in", [True, False])
+def test_invalid_callback_preserves_session(authlib_client, query, logged_in):
+    c = authlib_client
+    if logged_in:
+        state = parse_qs(urlsplit(c.get("/login").headers["location"]).query)["state"][0]
+        assert c.get(f"/oauth2callback?code=x&state={state}").headers["location"] == "/"
+    assert c.get(f"/oauth2callback?{query}").headers["location"] == "/?login_error=failed"
+    assert c.get("/api/me").status_code == (200 if logged_in else 401)
+
+
+def test_login_preserves_session_until_successful_callback(authlib_client):
+    c = authlib_client
+
+    @c.app.get("/api/test-session")
+    def session(request: Request):
+        return dict(request.session)
+
+    @c.app.get("/api/test-seed")
+    def seed(request: Request):
+        import time
+        request.session.update(email="old@x.com", at=int(time.time()), old=True)
+
+    c.get("/api/test-seed")
+    c.get("/login")
+    state = parse_qs(urlsplit(c.get("/login").headers["location"]).query)["state"][0]
+    assert c.get("/api/me").json()["email"] == "old@x.com"
+    assert c.get(f"/oauth2callback?code=x&state={state}").headers["location"] == "/"
+    assert set(c.get("/api/test-session").json()) == {"email", "at"}
+    assert c.get("/api/me").json()["email"] == "user@x.com"
 
 
 def test_callback_logs_in_company_user(client):
@@ -157,12 +203,14 @@ def test_slack_failure_returns_to_login(client, monkeypatch, path, method, error
     monkeypatch.setattr(client.app.state.slack, method, fail)
     r = client.get(path)
     assert r.is_redirect and r.headers["location"] == "/?login_error=failed"
-    assert client.get("/api/me").status_code == 401
+    assert client.get("/api/me").status_code == 200
 
 
 @pytest.mark.parametrize("claims", [{"email_verified": False, "email": "user@x.com"},
                                     {"email_verified": True}])
 def test_callback_rejects_unverified_or_missing_email(client, monkeypatch, claims):
+    client.get("/oauth2callback")
+
     async def token(request):
         return {"userinfo": {"https://slack.com/team_id": "T123", **claims}}
 
@@ -188,11 +236,7 @@ def test_logout_clears_session(client):
     assert client.get("/api/me").status_code == 401
 
 
-def test_redirect_uri_uses_public_url(client, monkeypatch):
-    async def metadata():
-        return {"authorization_endpoint": "https://example.org/authorize"}
-
-    monkeypatch.setattr(client.app.state.slack, "load_server_metadata", metadata)
-    query = parse_qs(urlsplit(client.get("/login").headers["location"]).query)
+def test_redirect_uri_uses_public_url(authlib_client):
+    query = parse_qs(urlsplit(authlib_client.get("/login").headers["location"]).query)
     assert query["redirect_uri"] == ["https://example.org/oauth2callback"]
     assert query["scope"] == ["openid profile email"]

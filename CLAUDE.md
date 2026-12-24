@@ -20,7 +20,7 @@
 
 ## 그 밖의 변경: 작업 브랜치와 PR
 
-- 대상: 코드(`src/`), 테스트(`tests/`), 설정(`pyproject.toml`, `docker-compose.yml`, `alembic.ini`, `.streamlit/`, `.env.example` 등), `CLAUDE.md`
+- 대상: 코드(`src/`), 테스트(`tests/`), 설정(`pyproject.toml`, `docker-compose.yml`, `alembic.ini`, `.env.example` 등), `CLAUDE.md`
 - 작업 브랜치에 커밋한 뒤 PR로 `main`에 반영합니다.
 - 푸시 전에 `pytest`를 돌려 통과를 확인합니다. MySQL이 필요하며, 자세한 내용은 `docs/setup.md`에 있습니다.
 - 병합은 사용자가 요청할 때만 합니다.

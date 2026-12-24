@@ -11,6 +11,7 @@ pytestmark = pytest.mark.skipif(not shutil.which("docker"), reason="Docker CLI ì
 PASSWORD = 'p@ss$x#1"q'
 ENV = {"MYSQL_ROOT_PASSWORD": "root-pw", "MYSQL_APP_PASSWORD": f"'{PASSWORD}'",
        "MEETING_PUBLIC_HOST": "meeting.example.com", "MEETING_SLACK_BOT_TOKEN": "xoxb-test",
+       "MEETING_SLACK_CLIENT_SECRET": "client-secret", "MEETING_SESSION_SECRET": "session-secret",
        "COMPOSE_FILE": "compose.prod.yml:compose.cloud.yml"}
 
 
@@ -43,6 +44,20 @@ def test_base_config_is_unchanged_without_cloud_file(tmp_path):
     base = _services(tmp_path, ENV | {"COMPOSE_FILE": "compose.prod.yml"})
     assert set(base) == {"mysql", "webapp", "scheduler", "migrate"}
     assert "MEETING_BACKUP_DIR" not in base["scheduler"]["environment"] and not base["scheduler"].get("volumes")
+
+
+@pytest.mark.parametrize("files", ["compose.prod.yml", ENV["COMPOSE_FILE"]])
+def test_only_webapp_receives_login_secrets(tmp_path, files):
+    services = _services(tmp_path, ENV | {"COMPOSE_FILE": files})
+    web = services["webapp"]["environment"]
+    for key in ("MEETING_SLACK_CLIENT_SECRET", "MEETING_SESSION_SECRET"):
+        assert web[key] == ENV[key]
+        for name in ("scheduler", "migrate"):
+            assert services[name]["environment"][key] == ""
+    for name in ("scheduler", "migrate"):
+        for key in ("MEETING_DATABASE_URL", "MEETING_DB_HOST", "MEETING_DB_PORT",
+                    "MEETING_DB_USER", "MEETING_DB_PASSWORD", "MEETING_DB_NAME"):
+            assert services[name]["environment"][key] == web[key]
 
 
 def test_only_caddy_is_reachable_from_outside(services):

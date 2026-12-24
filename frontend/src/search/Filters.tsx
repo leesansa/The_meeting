@@ -49,11 +49,11 @@ export default function Filters({ options, form, onChange, onSearch, searching }
         </label>
         <label className="field">
           시작일
-          <input className="input" type="date" max="9999-12-31" value={form.start} onChange={(e) => set({ start: e.target.value })} />
+          <input className="input" type="date" max="9999-12-30" value={form.start} onChange={(e) => set({ start: e.target.value })} />
         </label>
         <label className="field">
           종료일
-          <input className="input" type="date" max="9999-12-31" value={form.end} onChange={(e) => set({ end: e.target.value })} />
+          <input className="input" type="date" max="9999-12-30" value={form.end} onChange={(e) => set({ end: e.target.value })} />
         </label>
         <MultiSelect label="플랫폼" options={PLATFORMS} selected={form.platforms} onChange={(platforms) => set({ platforms })} />
         <MultiSelect

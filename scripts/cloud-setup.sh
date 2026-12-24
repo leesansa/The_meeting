@@ -14,7 +14,7 @@ apt_install() {
 }
 
 python_deps() {
-  if [ ! -x .venv/bin/pip ]; then python3 -m venv --clear .venv || return 1; fi
+  if [ ! -x .venv/bin/pip ]; then python3 -m venv .venv || return 1; fi
   timeout 400 .venv/bin/pip install -q -e '.[dev]'
 }
 

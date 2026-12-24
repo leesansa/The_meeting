@@ -57,19 +57,37 @@ def test_export_is_csv_and_logged(viewer_client, session, seeded_message):
     assert last_log(session) == ("export_csv", BODY)
 
 
-@pytest.mark.parametrize("action", ["search", "export"])
-def test_log_commit_failure_withholds_results(viewer_client, seeded_message, sessions, session, action):
+@pytest.mark.parametrize("method,path,content", [
+    ("POST", "/api/messages/search", "배포 완료"),
+    ("POST", "/api/messages/export", "배포 완료"),
+    ("GET", "/api/digests", "# 자료"),
+])
+def test_log_commit_failure_withholds_results(
+    viewer_client, seeded_message, seeded_digest, sessions, session, method, path, content
+):
     @event.listens_for(sessions, "before_commit")
     def fail_log_commit(s):
         if s.scalar(select(access_log.c.id)):
             raise RuntimeError("조회 기록 커밋 실패")
 
     client = TestClient(viewer_client.app, raise_server_exceptions=False, headers={"X-Meeting-Request": "1"})
-    r = client.post(f"/api/messages/{action}", json=BODY)
+    r = client.request(method, path, json=BODY if method == "POST" else None)
     assert r.status_code == 500
-    assert "배포 완료" not in r.text
+    assert content not in r.text
     assert "content-disposition" not in r.headers
     assert session.scalar(select(access_log.c.id)) is None
+
+
+@pytest.mark.parametrize("action", ["search", "export"])
+@pytest.mark.parametrize("field,value,status", [
+    ("start", "0001-01-01", 422),
+    ("start", "0001-01-02", 200),
+    ("end", "9999-12-30", 200),
+    ("end", "9999-12-31", 422),
+])
+def test_period_boundaries(viewer_client, action, field, value, status):
+    r = viewer_client.post(f"/api/messages/{action}", json=BODY | {field: value})
+    assert r.status_code == status
 
 
 def test_reversed_period_is_rejected(viewer_client):
@@ -94,12 +112,16 @@ def test_revoked_viewer_is_blocked_on_next_request(viewer_client, session):
     assert viewer_client.get("/api/search-options").status_code == 403
 
 
-def test_digests_are_logged(viewer_client, session):
+@pytest.fixture
+def seeded_digest(session):
     end = datetime(2026, 12, 20)
     session.execute(insert(digests).values(week_start=date(2026, 12, 14), period_end=end,
                                            content_md="# 자료", model="m", notion_page_id="ab-cd",
                                            created_at=end, updated_at=end))
     session.commit()
+
+
+def test_digests_are_logged(viewer_client, session, seeded_digest):
     assert viewer_client.get("/api/digests").json() == [
         {"id": 1, "week_start": "2026-12-14", "period_end": "2026-12-20T09:00:00+09:00",
          "model": "m", "notion_url": "https://www.notion.so/abcd", "content_md": "# 자료"}]

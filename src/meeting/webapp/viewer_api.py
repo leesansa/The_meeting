@@ -19,8 +19,8 @@ LIMIT = 500
 
 class SearchRequest(BaseModel):
     person_id: int | None
-    start: date
-    end: date
+    start: date = Field(gt=date.min)
+    end: date = Field(lt=date.max)
     platforms: list[Literal["slack", "discord", "notion"]]
     channel_ids: list[int]
     keyword: str = Field(max_length=200)

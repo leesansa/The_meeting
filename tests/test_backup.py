@@ -13,7 +13,7 @@ from meeting import jobs
 from meeting.backup_check import backup_problem
 from meeting.config import Settings
 from meeting.db.tables import people
-from tests.conftest import ROOT, _recreate_database
+from tests.conftest import ROOT, TEST_URL, temporary_database
 from tests.test_jobs import BASE, NOW, Recorder
 
 SCRIPT = ROOT / "deploy/backup.sh"
@@ -22,7 +22,8 @@ needs_client = pytest.mark.skipif(not shutil.which("mysqldump"), reason="mysqldu
 
 
 def _run(directory: Path, *, user="u", password="secret-pw", host="127.0.0.1", port=3306, name="x", path=None, keep="14"):
-    env = {"PATH": f"{path}:{os.environ['PATH']}" if path else os.environ["PATH"], "BACKUP_DIR": str(directory),
+    env = {"PATH": f"{path}{os.pathsep}{os.environ['PATH']}" if path else os.environ["PATH"],
+           "TMPDIR": directory.parent.as_posix(), "BACKUP_DIR": directory.as_posix(),
            "BACKUP_KEEP_DAYS": keep, "MEETING_DB_HOST": host, "MEETING_DB_PORT": str(port),
            "MEETING_DB_USER": user, "MEETING_DB_PASSWORD": password, "MEETING_DB_NAME": name}
     return subprocess.run(["bash", str(SCRIPT)], env=env, capture_output=True, text=True, timeout=60)
@@ -32,7 +33,7 @@ def _fake_dump(tmp_path: Path, body: str) -> Path:
     d = tmp_path / "bin"
     d.mkdir()
     f = d / "mysqldump"
-    f.write_text("#!/bin/bash\n" + body)
+    f.write_text("#!/bin/bash\n" + body, newline="\n")
     f.chmod(0o755)
     return d
 
@@ -55,29 +56,28 @@ def test_backup_restores_into_empty_database(engine, session, tmp_path, password
     session.execute(insert(people).values(email="kim@x.com", name="김민수 🚀"))
     session.commit()
     u = engine.url
-    account = f"bk_{u.database}"[:32]
+    account = f"bk_{u.database[-12:]}"
     with engine.connect() as c:  # 안내서의 앱 계정과 같은 권한만 준다
-        c.execute(text(f"DROP USER IF EXISTS '{account}'@'%'"))
         c.execute(text(f"CREATE USER '{account}'@'%' IDENTIFIED BY :p REQUIRE SSL"), {"p": password})
-        c.execute(text(f"GRANT ALL PRIVILEGES ON `{u.database}`.* TO '{account}'@'%'"))
     try:
+        with engine.connect() as c:
+            c.execute(text(f"GRANT ALL PRIVILEGES ON `{u.database}`.* TO '{account}'@'%'"))
         r = _run(tmp_path, user=account, password=password, host=u.host, port=u.port, name=u.database)
     finally:
         with engine.connect() as c:
             c.execute(text(f"DROP USER '{account}'@'%'"))
     assert r.returncode == 0, r.stderr
     [f] = tmp_path.iterdir()
-    assert f.stat().st_mode & 0o777 == 0o600
-    target = u.set(database=f"{u.database}_restore")
-    _recreate_database(target.render_as_string(hide_password=False))
-    subprocess.run(["mysql", f"-h{u.host}", f"-P{u.port}", f"-u{u.username}", target.database],
-                   input=gzip.decompress(f.read_bytes()), env={**os.environ, "MYSQL_PWD": u.password},
-                   check=True, capture_output=True)
-    e = create_engine(target)
-    with e.begin() as c:
-        assert c.scalar(select(people.c.name)) == "김민수 🚀"
-        c.execute(text(f"DROP DATABASE `{target.database}`"))
-    e.dispose()
+    if os.name == "posix":  # Windows의 st_mode에는 사용자별 권한이 없다.
+        assert f.stat().st_mode & 0o777 == 0o600
+    with temporary_database(TEST_URL) as target:
+        subprocess.run(["mysql", f"-h{u.host}", f"-P{u.port}", f"-u{u.username}", target.database],
+                       input=gzip.decompress(f.read_bytes()), env={**os.environ, "MYSQL_PWD": u.password},
+                       check=True, capture_output=True)
+        e = create_engine(target)
+        with e.connect() as c:
+            assert c.scalar(select(people.c.name)) == "김민수 🚀"
+        e.dispose()
 
 
 @needs_client
@@ -110,13 +110,14 @@ def test_old_backups_removed_only_after_success(tmp_path):
 def test_password_not_in_process_arguments(tmp_path):
     log = tmp_path / "args"
     (tmp_path / "out").mkdir()
-    body = f'printf "%s\\n" "$@" > {log}\nf="${{1#--defaults-extra-file=}}"\nstat -c %a "$f" >> {log}\necho "$f" >> {log}\n'
+    body = ('{\nprintf "%s\\n" "$@"\nf="${1#--defaults-extra-file=}"\nstat -c %a "$f"\nbasename "$f"\n'
+            f'}} > "{log.as_posix()}"\n')
     r = _run(tmp_path / "out", path=_fake_dump(tmp_path, body + OK_DUMP))
     assert r.returncode == 0, r.stderr
     lines = log.read_text().splitlines()
     assert "secret-pw" not in log.read_text() and lines[-2] == "600"
     assert "--ssl-mode=REQUIRED" in lines
-    assert not Path(lines[-1]).exists()  # 임시 옵션 파일은 지운다
+    assert not (tmp_path / lines[-1]).exists()  # 임시 옵션 파일은 지운다
 
 
 def test_bad_keep_days_is_refused_before_dump(tmp_path):
@@ -160,7 +161,8 @@ def test_leftover_from_killed_run_does_not_break_next_backup(tmp_path):
     """컨테이너에서는 PID가 늘 1이라, 강제 종료된 실행이 남긴 압축 파일과 이름이 겹친다."""
     out = tmp_path / "out"
     out.mkdir()
-    env = {"PATH": f"{_fake_dump(tmp_path, OK_DUMP)}:{os.environ['PATH']}", "BACKUP_DIR": str(out),
+    env = {"PATH": f"{_fake_dump(tmp_path, OK_DUMP)}{os.pathsep}{os.environ['PATH']}",
+           "TMPDIR": tmp_path.as_posix(), "BACKUP_DIR": out.as_posix(),
            "MEETING_DB_HOST": "h", "MEETING_DB_USER": "u", "MEETING_DB_PASSWORD": "p", "MEETING_DB_NAME": "x"}
     # exec는 PID를 바꾸지 않으므로 스크립트가 쓸 이름을 미리 만들어 둘 수 있다
     r = subprocess.run(["bash", "-c", f'touch "{out}/.partial-$$.sql.gz"; exec bash "{SCRIPT}"'], env=env,

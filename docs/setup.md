@@ -51,6 +51,10 @@ python -m venv .venv && .venv/bin/pip install -e .
 
 ## 6. 테스트
 
+테스트 전용 MySQL을 사용하세요. DB 이름은 `_test` 또는 `_ci`로 끝나야 합니다.
+pytest는 지정한 이름에 임의의 접미사를 붙여 새 DB를 만들고 종료할 때 그 DB만 삭제합니다.
+테스트 계정에 해당 임시 DB의 생성·삭제 권한이 필요합니다.
+
 ```bash
 .venv/bin/pip install -e '.[dev]'
 .venv/bin/pytest     # MySQL 필요: MEETING_TEST_DATABASE_URL (기본 root:root@127.0.0.1:3306/meeting_test)

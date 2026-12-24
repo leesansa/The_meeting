@@ -4,6 +4,7 @@ from datetime import UTC, datetime
 from pathlib import Path
 
 import pytest
+from slack_sdk.errors import SlackApiError
 
 from meeting.collectors.slack import SlackCollector
 
@@ -89,6 +90,32 @@ def test_follow_threads_fetches_old_thread_replies(collector):
     assert "오래된 답글" not in bodies and "오래된 스레드" not in bodies
 
 
+def test_missing_thread_is_not_treated_as_scanned(collector, fake_client):
+    replies = fake_client.conversations_replies
+
+    def fetch(**kw):
+        if kw["ts"] == "missing":
+            raise SlackApiError("missing", {"error": "thread_not_found"})
+        return replies(**kw)
+
+    fake_client.conversations_replies = fetch
+    older = "1764000000.000900"
+    result = collector.collect("C1", OLDEST, ["missing", older, older])
+    assert result.scanned_threads == {"1765000000.000100", older}
+    calls = fake_client.calls["conversations_replies"]
+    assert len(calls) == 2
+    assert all(c["inclusive"] and float(c["oldest"]) == OLDEST.timestamp() for c in calls)
+
+
+def test_reply_permissions_error_still_fails_channel(collector, fake_client):
+    def denied(**kw):
+        raise SlackApiError("denied", {"error": "missing_scope"})
+
+    fake_client.conversations_replies = denied
+    with pytest.raises(SlackApiError, match="missing_scope"):
+        collector.collect("C1", OLDEST, [])
+
+
 def test_list_channels_public_only(collector, fake_client):
     assert [c.name for c in collector.list_channels()] == ["dev", "general"]
     assert fake_client.calls["conversations_list"][0]["types"] == "public_channel"
@@ -103,14 +130,12 @@ def test_user_profile_falls_back_to_real_name_and_caches(collector, fake_client)
 
 
 def test_history_is_inclusive_of_oldest(collector, fake_client):
-    # 조용한 채널: 커서가 마지막 메시지의 ts와 같을 때 그 메시지가 빠지면 '삭제'로 잘못 표시된다
+    # 조회 시작 시각과 같은 메시지가 빠지면 삭제로 잘못 표시된다.
     collector.collect("C1", OLDEST, [])
     assert fake_client.calls["conversations_history"][0]["inclusive"] is True
 
 
 def test_failed_user_lookup_falls_back_to_raw_id(collector, fake_client):
-    from slack_sdk.errors import SlackApiError
-
     def boom(**kw):
         raise SlackApiError("user_not_found", {"ok": False, "error": "user_not_found"})
     fake_client.users_info = boom

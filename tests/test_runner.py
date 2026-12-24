@@ -2,9 +2,9 @@ from datetime import UTC, datetime, timedelta
 
 import pytest
 from slack_sdk.errors import SlackApiError
-from sqlalchemy import select
+from sqlalchemy import event, select
 
-from meeting.channels import apply_channel_toggle, sync_channels
+from meeting.channels import sync_channels
 from meeting.db.tables import channels, collection_state
 from meeting.domain import ChannelInfo, CollectResult, Message, UserProfile
 from meeting.runner import run_collection
@@ -50,8 +50,7 @@ def _setup(sessions, names, enabled=True):
     with sessions.begin() as s:
         sync_channels(s, "slack", [ChannelInfo(n, n.lower()) for n in names])
         if enabled:
-            for cid in s.scalars(select(channels.c.id)):
-                apply_channel_toggle(s, cid, expected=False, enabled=True)
+            s.execute(channels.update().values(enabled=True))
 
 
 def id_of(sessions, ext):
@@ -83,6 +82,19 @@ def test_first_run_backfills_and_sets_cursor(sessions, two_enabled_channels):
     assert state_of(sessions, "C1")["cursor_value"] is not None
 
 
+def test_quiet_channel_advances_only_after_success(sessions, two_enabled_channels):
+    fake = FakeCollector({"C1": result_with(["C1:1"], NOW - timedelta(days=25)), "C2": result_with([])})
+    run_collection(sessions, fake, now=NOW, **KW)
+    fake.plan["C1"] = RuntimeError("offline")
+    run_collection(sessions, fake, now=NOW + timedelta(days=9), **KW)
+    fake.plan["C1"] = result_with([])
+    later = NOW + timedelta(days=10)
+    run_collection(sessions, fake, now=later, **KW)
+    assert fake.calls["C1"]["oldest"] == NOW
+    assert fake.calls["C2"]["oldest"] == later - timedelta(days=7)
+    assert state_of(sessions, "C1")["cursor_value"] == later.isoformat()
+
+
 def test_second_run_rescans_last_7_days_and_marks_deleted(sessions, two_enabled_channels):
     run_collection(sessions, FakeCollector({"C1": result_with(["C1:1", "C1:2"]),
                                             "C2": result_with([])}), now=NOW, **KW)
@@ -103,6 +115,18 @@ def test_one_channel_failure_does_not_stop_others(sessions, two_enabled_channels
     assert reports[id_of(sessions, "C2")].saved == 1
     st = state_of(sessions, "C1")
     assert "not_in_channel" in st["last_error"] and st["cursor_value"] is None
+
+
+def test_commit_failure_reports_channel_only_once(sessions, two_enabled_channels):
+    def fail_commit(session):
+        raise RuntimeError("commit failed")
+
+    event.listen(sessions, "before_commit", fail_commit, once=True)
+    fake = FakeCollector({"C1": result_with(["C1:1"]), "C2": result_with([])})
+    first, second = run_collection(sessions, fake, now=NOW, **KW)
+    assert first.saved == 0 and "commit failed" in first.error
+    assert state_of(sessions, "C1")["cursor_value"] is None
+    assert second.error is None
 
 
 def test_disabled_channels_are_not_collected(sessions, one_disabled_channel):

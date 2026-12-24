@@ -69,12 +69,20 @@ def oidc_identity_ok(claims: Mapping, team_id: str) -> bool:
     return bool(team_id) and claims.get(SLACK_TEAM_CLAIM) == team_id and claims.get("email_verified") is True
 
 
+def require_admin(session: Session, actor: tuple[int | None, Role]) -> int:
+    # 콜백은 화면을 열 때의 권한을 갖고 있다. 변경이 끝날 때까지 현재 권한을 잠근다.
+    actor_id, role = actor
+    if role is not Role.ADMIN or actor_id is None or session.scalar(
+        select(people.c.role).where(people.c.id == actor_id, people.c.is_active).with_for_update()
+    ) != Role.ADMIN:
+        raise PermissionError("활성 관리자만 변경할 수 있습니다")
+    return actor_id
+
+
 def apply_role_change(session: Session, actor: tuple[int | None, Role], target_person_id: int,
                       expected: Role, role: Role) -> bool:
     """화면에서 본 권한(expected)이 DB와 같을 때만 바꾼다. 회수된 권한이 오래된 화면 때문에 되살아나지 않게 한다."""
-    actor_id, actor_role = actor
-    if actor_role is not Role.ADMIN or actor_id is None:
-        raise PermissionError("권한 변경은 관리자만 할 수 있습니다")
+    actor_id = require_admin(session, actor)
     # 확인과 변경을 UPDATE 한 번으로 처리해, 두 관리자가 동시에 바꿔도 하나만 적용되게 한다.
     result = session.execute(
         update(people).where(people.c.id == target_person_id, people.c.role == expected.value)

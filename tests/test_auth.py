@@ -12,9 +12,12 @@ def kim_viewer(session):
     return resolve_role(session, "kim@x.com", frozenset())
 
 
-@pytest.fixture
-def boss_admin(session):
-    return resolve_role(session, "boss@x.com", frozenset({"boss@x.com"}))
+@pytest.mark.parametrize("change", [{"role": "viewer"}, {"is_active": False}])
+def test_stale_admin_cannot_change_roles(session, boss_admin, kim_viewer, change):
+    session.execute(update(people).where(people.c.id == boss_admin[0]).values(**change))
+    with pytest.raises(PermissionError):
+        apply_role_change(session, boss_admin, kim_viewer[0], Role.VIEWER, Role.ADMIN)
+    assert session.scalar(select(access_log.c.id)) is None
 
 
 def test_unknown_email_has_no_access(session):

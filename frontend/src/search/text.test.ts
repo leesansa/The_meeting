@@ -38,14 +38,16 @@ test("겹치는 단어는 긴 단어를 먼저 강조", () => {
 test("날짜별로 묶고 순서를 유지", () => {
   const rows = [row(3, "2026-12-18T14:02:00+09:00"), row(2, "2026-12-18T00:00:00+09:00"), row(1, "2026-12-17T23:59:00+09:00")];
   expect(groupByDay(rows)).toEqual([
-    { day: "12월 18일 금", rows: [rows[0], rows[1]] },
-    { day: "12월 17일 목", rows: [rows[2]] },
+    { day: "2026년 12월 18일 금", rows: [rows[0], rows[1]] },
+    { day: "2026년 12월 17일 목", rows: [rows[2]] },
   ]);
   expect(groupByDay([])).toEqual([]);
 });
 
-test("날짜 표시가 같아도 해가 다르면 따로 묶음", () => {
-  expect(groupByDay([row(2, "2026-12-18T09:00:00+09:00"), row(1, "2020-12-18T09:00:00+09:00")])).toHaveLength(2);
+test("연말연시는 한국 시간의 연도로 구분", () => {
+  // 앞의 두 시각은 UTC로 모두 12월 31일이지만, 첫째는 한국에서 새해다.
+  const rows = [row(3, "2026-12-31T15:00:00Z"), row(2, "2026-12-31T14:59:59Z"), row(1, "2025-12-31T09:00:00+09:00")];
+  expect(groupByDay(rows).map((g) => g.day)).toEqual(["2027년 1월 1일 금", "2026년 12월 31일 목", "2025년 12월 31일 수"]);
 });
 
 test("브라우저 시간대와 무관하게 한국 시간", () => {
@@ -54,7 +56,7 @@ test("브라우저 시간대와 무관하게 한국 시간", () => {
     // 시간대가 실제로 바뀌었는지 먼저 확인한다.
     expect(new Date(2026, 11, 18).getTimezoneOffset()).toBe(300);
     expect(defaultPeriod(new Date("2026-12-20T16:00:00Z"))).toEqual({ start: "2026-12-15", end: "2026-12-21" });
-    expect(groupByDay([row(1, "2026-12-18T00:05:00+09:00")])[0].day).toBe("12월 18일 금");
+    expect(groupByDay([row(1, "2026-12-18T00:05:00+09:00")])[0].day).toBe("2026년 12월 18일 금");
     expect(clockTime("2026-12-18T00:05:00+09:00")).toBe("00:05");
     expect(clockTime("2026-12-18T14:02:00+09:00")).toBe("14:02");
   } finally {

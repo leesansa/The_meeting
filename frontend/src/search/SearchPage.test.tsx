@@ -83,7 +83,7 @@ test("고른 조건을 모두 보내고 결과를 보여줌", async () => {
     { person_id: 7, ...period, platforms: ["slack"], channel_ids: [1], keyword: "배포" },
   ]);
   expect(screen.getByRole("status")).toHaveTextContent("2건");
-  expect(screen.getAllByRole("heading", { level: 2 }).map((h) => h.textContent)).toEqual(["12월 18일 금", "12월 17일 목"]);
+  expect(screen.getAllByRole("heading", { level: 2 }).map((h) => h.textContent)).toEqual(["2026년 12월 18일 금", "2026년 12월 17일 목"]);
   const [first, second] = screen.getAllByRole("article");
   expect(first).toHaveTextContent("14:02김민수Slack #dev");
   expect(within(first).getByRole("link")).toHaveAttribute("href", "https://example.com/p");

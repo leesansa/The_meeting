@@ -2,7 +2,7 @@ import type { MessageRow } from "../api";
 
 const timeZone = "Asia/Seoul";
 const isoDate = new Intl.DateTimeFormat("sv-SE", { timeZone });
-const monthDay = new Intl.DateTimeFormat("ko-KR", { timeZone, month: "long", day: "numeric" });
+const fullDate = new Intl.DateTimeFormat("ko-KR", { timeZone, year: "numeric", month: "long", day: "numeric" });
 const weekday = new Intl.DateTimeFormat("ko-KR", { timeZone, weekday: "short" });
 const clock = new Intl.DateTimeFormat("ko-KR", { timeZone, hour: "2-digit", minute: "2-digit", hourCycle: "h23" });
 
@@ -34,7 +34,7 @@ export function groupByDay(rows: MessageRow[]): { day: string; rows: MessageRow[
   for (const row of rows) {
     const at = new Date(row.created_at);
     const date = isoDate.format(at);
-    if (date !== last) groups.push({ day: `${monthDay.format(at)} ${weekday.format(at)}`, rows: [] });
+    if (date !== last) groups.push({ day: `${fullDate.format(at)} ${weekday.format(at)}`, rows: [] });
     groups[groups.length - 1].rows.push(row);
     last = date;
   }

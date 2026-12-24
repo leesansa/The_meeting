@@ -18,8 +18,8 @@ const components: Components = {
 };
 
 function weekLabel(weekStart: string): string {
-  const [, month, day] = weekStart.split("-").map(Number);
-  return `${month}월 ${day}일 주`;
+  const [year, month, day] = weekStart.split("-").map(Number);
+  return `${year}년 ${month}월 ${day}일 주`;
 }
 
 export default function DigestsPage() {

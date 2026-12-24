@@ -168,7 +168,7 @@ button:disabled, .input:disabled { cursor: not-allowed; }
 .message-body.clamped { display: -webkit-box; -webkit-box-orient: vertical; -webkit-line-clamp: 6; line-clamp: 6; overflow: hidden; }
 
 /* 주간 자료 */
-.digests { position: relative; display: grid; grid-template-columns: 9rem minmax(0, 46rem); gap: 2.5rem; align-items: start; }
+.digests { position: relative; display: grid; grid-template-columns: 11.5rem minmax(0, 46rem); gap: 2.5rem; align-items: start; }
 /* 배치에서 빼서, 보일 때도 주차 목록과 본문이 밀리지 않는다 */
 .skip { position: absolute; z-index: 1; top: 0; left: 0; }
 .skip:not(:focus) { clip-path: inset(50%); }

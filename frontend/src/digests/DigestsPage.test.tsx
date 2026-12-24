@@ -26,15 +26,21 @@ test("최신 자료를 먼저 표시", async () => {
   expect(await screen.findByText("본문 2")).toBeVisible();
   expect(screen.queryByText("본문 1")).not.toBeInTheDocument();
   expect(weeks().map((b) => [b.textContent, b.getAttribute("aria-current")]))
-    .toEqual([["12월 14일 주", "true"], ["12월 7일 주", null]]);
+    .toEqual([["2026년 12월 14일 주", "true"], ["2026년 12월 7일 주", null]]);
   expect(fetch).toHaveBeenCalledWith("/api/digests", expect.anything());
+});
+
+test("연말연시 주차를 연도로 구분", async () => {
+  show(digest(2, { week_start: "2027-01-04" }), digest(1, { week_start: "2026-12-28" }));
+  await screen.findByText("본문 2");
+  expect(weeks().map((b) => b.textContent)).toEqual(["2027년 1월 4일 주", "2026년 12월 28일 주"]);
 });
 
 test("주차 선택", async () => {
   const fetch = show(digest(2), digest(1, { week_start: "2026-12-07" }));
   await screen.findByText("본문 2");
   document.documentElement.scrollTop = 500;
-  await userEvent.click(screen.getByRole("button", { name: "12월 7일 주" }));
+  await userEvent.click(screen.getByRole("button", { name: "2026년 12월 7일 주" }));
   expect(screen.getByText("본문 1")).toBeVisible();
   expect(screen.queryByText("본문 2")).not.toBeInTheDocument();
   expect(weeks().map((b) => b.getAttribute("aria-current"))).toEqual([null, "true"]);
@@ -46,7 +52,7 @@ test("브라우저 시간대와 무관한 날짜와 시각", async () => {
   vi.stubEnv("TZ", "America/New_York");
   expect(new Date("2026-12-14").getDate()).toBe(13);
   show(digest(1, { period_end: "2026-12-21T00:30:00+09:00" }));
-  expect(await screen.findByRole("button", { name: "12월 14일 주" })).toBeVisible();
+  expect(await screen.findByRole("button", { name: "2026년 12월 14일 주" })).toBeVisible();
   expect(screen.getByText("2026-12-21 00:30")).toHaveAttribute("datetime", "2026-12-21T00:30:00+09:00");
 });
 
@@ -106,7 +112,7 @@ test("Notion 링크", async () => {
   expect(link).toHaveAttribute("href", "https://www.notion.so/abc");
   expect(link).toHaveAttribute("target", "_blank");
   expect(link).toHaveAttribute("rel", "noreferrer");
-  await userEvent.click(screen.getByRole("button", { name: "12월 7일 주" }));
+  await userEvent.click(screen.getByRole("button", { name: "2026년 12월 7일 주" }));
   expect(screen.queryByRole("link", { name: /Notion에서 열기/ })).not.toBeInTheDocument();
 });
 

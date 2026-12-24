@@ -7,6 +7,7 @@ const weekday = new Intl.DateTimeFormat("ko-KR", { timeZone, weekday: "short" })
 const clock = new Intl.DateTimeFormat("ko-KR", { timeZone, hour: "2-digit", minute: "2-digit", hourCycle: "h23" });
 
 export const clockTime = (iso: string) => clock.format(new Date(iso));
+export const dateTime = (iso: string) => `${isoDate.format(new Date(iso))} ${clockTime(iso)}`;
 
 export function defaultPeriod(now: Date): { start: string; end: string } {
   return { start: isoDate.format(now.getTime() - 6 * 24 * 60 * 60 * 1000), end: isoDate.format(now) };

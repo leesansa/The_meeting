@@ -2,6 +2,7 @@ import { useEffect, useState } from "react";
 import { Navigate, Route, Routes } from "react-router-dom";
 import { api, FORBIDDEN, UNAUTHORIZED, useLoad, type Me } from "./api";
 import DeniedPage from "./DeniedPage";
+import DigestsPage from "./digests/DigestsPage";
 import LoginPage from "./LoginPage";
 import SearchPage from "./search/SearchPage";
 import Shell from "./Shell";
@@ -38,7 +39,7 @@ export default function App() {
     <Routes>
       <Route element={<Shell me={me} onLogout={() => setLoggedOut(true)} />}>
         <Route path="/" element={<SearchPage />} />
-        <Route path="/digests" element={<h1>주간 자료</h1>} />
+        <Route path="/digests" element={<DigestsPage />} />
         {me.role === "admin" && <Route path="/admin" element={<Navigate to="/admin/channels" replace />} />}
         {me.role === "admin" && <Route path="/admin/:tab" element={<h1>관리</h1>} />}
         <Route path="*" element={<Navigate to="/" replace />} />

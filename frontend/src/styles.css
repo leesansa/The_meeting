@@ -196,7 +196,7 @@ button:disabled, .input:disabled { cursor: not-allowed; }
 .role-query { max-width: 24rem; }
 .tab .table { word-break: keep-all; }
 .tab .table td { min-width: 6rem; }
-.table select.input { min-width: 9rem; }
+.table select.input { min-width: 9rem; overflow-wrap: anywhere; }
 .tab .table time { white-space: nowrap; }
 .tab .table .long-text { min-width: 16rem; white-space: pre-wrap; }
 .warn-text { color: var(--warn); font-weight: 600; }

@@ -188,6 +188,20 @@ button:disabled, .input:disabled { cursor: not-allowed; }
 .digest-body blockquote { padding-left: 0.875rem; border-left: 3px solid var(--control); }
 .digest-body pre { white-space: pre-wrap; }
 
+/* 관리: 안내를 .tab 안에서 고정해, 긴 목록의 아래쪽에서 바꿔도 결과가 보인다 */
+.tab { display: flex; flex-direction: column; gap: 1.25rem; }
+.change-notice { position: sticky; top: 0; z-index: 1; }
+.actions { display: flex; flex-wrap: wrap; gap: 0.5rem; }
+.check { display: inline-flex; gap: 0.5rem; align-items: baseline; cursor: pointer; }
+.role-query { max-width: 24rem; }
+.tab .table { word-break: keep-all; }
+.tab .table td { min-width: 6rem; }
+.table select.input { min-width: 9rem; }
+.tab .table time { white-space: nowrap; }
+.tab .table .long-text { min-width: 16rem; white-space: pre-wrap; }
+.warn-text { color: var(--warn); font-weight: 600; }
+.error-text { color: var(--error); font-weight: 600; }
+
 /* 로그인, 권한 없음, 연결 실패 */
 .gate {
   display: grid;

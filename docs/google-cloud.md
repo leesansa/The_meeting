@@ -248,7 +248,7 @@ DB 마이그레이션은 없습니다. 전환 후 모든 사용자가 다시 로
 
    ```bash
    sudo docker compose build webapp
-   sudo docker compose up -d --no-deps --force-recreate webapp
+   sudo docker compose up -d --no-deps --force-recreate --wait webapp
    curl -fsS http://127.0.0.1:8501/api/health
    ```
 

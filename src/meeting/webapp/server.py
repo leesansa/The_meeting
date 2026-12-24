@@ -8,6 +8,7 @@ from fastapi.staticfiles import StaticFiles
 from fastapi.exception_handlers import http_exception_handler
 from sqlalchemy.orm import sessionmaker
 from starlette.middleware.sessions import SessionMiddleware
+from starlette.types import ASGIApp, Message, Receive, Scope, Send
 
 from meeting.config import Settings, get_settings
 from meeting.db.engine import make_engine, session_factory
@@ -36,6 +37,22 @@ def _security_headers(request: Request, response: Response) -> Response:
     return response
 
 
+def _head_requests(app: ASGIApp) -> ASGIApp:
+    async def dispatch(scope: Scope, receive: Receive, send: Send):
+        if scope["type"] != "http" or scope["method"] != "HEAD":
+            return await app(scope, receive, send)
+
+        async def send_headers(message: Message):
+            if message["type"] == "http.response.body":
+                message = {**message, "body": b""}
+            await send(message)
+
+        # Uvicorn도 원본 scope의 메서드로 HEAD 응답을 판별한다.
+        await app({**scope, "method": "GET"}, receive, send_headers)
+
+    return dispatch
+
+
 def create_app(
     settings: Settings | None = None,
     sessions: sessionmaker | None = None,
@@ -57,9 +74,9 @@ def create_app(
 
     @app.middleware("http")
     async def secure_response(request: Request, call_next):
-        if request.method == "HEAD":
-            request.scope["method"] = "GET"
         return _security_headers(request, await call_next(request))
+
+    app.add_middleware(_head_requests)
 
     # 처리되지 않은 예외의 응답은 미들웨어 밖에서 만들어진다.
     @app.exception_handler(Exception)

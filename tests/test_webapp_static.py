@@ -1,3 +1,5 @@
+import asyncio
+
 import pytest
 from fastapi.testclient import TestClient
 
@@ -16,10 +18,11 @@ def static_client(tmp_path):
     return TestClient(create_app(prod_settings(), frontend_dir=dist))
 
 
-@pytest.mark.parametrize("path", ["/", "/admin/roles", "/other.txt"])
+@pytest.mark.parametrize("path", ["/", "/admin/roles", "/other.txt", "/..%2fsecret.txt"])
 def test_client_routes_return_index(static_client, path):
     r = static_client.get(path)
-    assert '<div id="root">' in r.text
+    assert r.status_code == 200
+    assert r.text == '<div id="root"></div>'
     assert r.headers["cache-control"] == "no-cache"
 
 
@@ -32,15 +35,25 @@ def test_unknown_api_is_json_404(static_client, path, method):
     assert r.headers["cache-control"] == "no-store"
 
 
-@pytest.mark.parametrize("path", ["/admin/roles", "/assets/a.js", "/api/health"])
+@pytest.mark.parametrize("path", ["/admin/roles", "/assets/a.js", "/api/health", "/api/nope"])
 def test_head_matches_get(static_client, path):
     r = static_client.get(path)
-    head = static_client.head(path)
-    assert r.status_code == head.status_code == 200
-    assert not head.content
-    for key in ("content-type", "content-length", "content-security-policy", "x-content-type-options",
-                "referrer-policy"):
-        assert head.headers[key] == r.headers[key]
+    scope = {"type": "http", "method": "HEAD", "path": path, "headers": [], "query_string": b""}
+    messages = []
+
+    requests = asyncio.Queue()
+    requests.put_nowait({"type": "http.request", "body": b""})
+
+    async def send(message):
+        messages.append(message)
+
+    asyncio.run(static_client.app(scope, requests.get, send))
+    start, *body = messages
+    assert start["type"] == "http.response.start"
+    assert start["status"] == r.status_code
+    assert dict(start["headers"]) == dict(r.headers.raw)
+    assert body and not body[-1].get("more_body")
+    assert (scope["method"], b"".join(m.get("body", b"") for m in body)) == ("HEAD", b"")
 
 
 def test_assets(static_client):
@@ -48,9 +61,10 @@ def test_assets(static_client):
     assert static_client.get("/assets/none.js").status_code == 404
 
 
-@pytest.mark.parametrize("path", ["/..%2fsecret.txt", "/assets/..%2f..%2fsecret.txt"])
-def test_files_outside_dist_are_not_served(static_client, path):
-    assert "SECRET" not in static_client.get(path).text
+def test_files_outside_dist_are_not_served(static_client):
+    r = static_client.get("/assets/..%2f..%2fsecret.txt")
+    assert r.status_code == 404
+    assert "SECRET" not in r.text
 
 
 def test_missing_dist(tmp_path):

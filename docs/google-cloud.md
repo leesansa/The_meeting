@@ -220,7 +220,14 @@ sudo docker compose up -d
 
 DB 마이그레이션은 없습니다. 전환 후 모든 사용자가 다시 로그인해야 합니다.
 
-1. 기존 `.streamlit/secrets.toml`의 값을 아래 표대로 `.env`에 옮깁니다. 값에 `$`나 `#`가 있으면 작은따옴표로 감쌉니다.
+1. 저장소 폴더에서 현재 운영 커밋을 확인하고 출력된 전체 해시를 별도로 기록합니다.
+
+   ```bash
+   cd /opt/the-meeting
+   sudo git rev-parse HEAD
+   ```
+
+2. 기존 `.streamlit/secrets.toml`의 값을 아래 표대로 `.env`에 옮깁니다. 값에 `$`나 `#`가 있으면 작은따옴표로 감쌉니다.
 
    | 기존 값 | 새 설정 |
    |---|---|
@@ -229,10 +236,36 @@ DB 마이그레이션은 없습니다. 전환 후 모든 사용자가 다시 로
    | `auth.cookie_secret` | `MEETING_SESSION_SECRET` (32자 이상) |
    | `redirect_uri`에서 `/oauth2callback`을 뺀 주소 | `MEETING_PUBLIC_URL` |
 
-2. `sudo docker compose build webapp`으로 이미지를 만듭니다.
-3. `sudo docker compose up -d --no-deps --force-recreate webapp`으로 조회 서버를 재시작합니다.
-4. Slack으로 다시 로그인해 조회, 주간 자료, 관리 화면을 모두 확인합니다.
-5. 확인이 끝난 뒤에만 기존 `.streamlit/secrets.toml`을 삭제합니다. 문제가 있으면 이전 커밋에서 2~3번을 다시 실행해 복구해야 하므로 그때까지 파일을 보관하세요.
+3. 운영 브랜치에 React 전환 코드가 반영된 뒤 새 코드를 받습니다. Dockerfile에 화면 빌드 단계가 있고 Compose가 Uvicorn을 실행하는지 확인합니다. 어느 명령이든 실패하면 다음 단계로 넘어가지 마세요.
+
+   ```bash
+   sudo git pull
+   grep 'FROM node:24-slim' Dockerfile
+   grep 'uvicorn' compose.prod.yml
+   ```
+
+4. 이미지를 빌드하고 조회 서버만 재시작합니다.
+
+   ```bash
+   sudo docker compose build webapp
+   sudo docker compose up -d --no-deps --force-recreate webapp
+   curl -fsS http://127.0.0.1:8501/api/health
+   ```
+
+5. 상태 확인 결과가 `{"ok":true}`인지 확인합니다. 회사에서 HTTPS 주소를 열고 페이지 소스에 `<div id="root"></div>`와 `/assets/` 스크립트가 있는지 확인합니다. 관리자 계정으로 Slack에 다시 로그인하고 React 화면에서 발언 조회, 주간 자료, 관리가 모두 열리는지 확인합니다.
+6. 모든 확인이 끝난 뒤에만 기존 `.streamlit/secrets.toml`을 삭제합니다. 복구할 때 이전 화면이 이 파일을 읽습니다.
+
+**문제가 생기면 복구하기**
+
+같은 폴더에서 아래 따옴표 안을 1번에 기록한 전체 해시로 바꿔 실행합니다. 이전 버전은 모르는 설정을 무시하므로 `.env`에 추가한 네 값을 그대로 두어도 됩니다.
+
+```bash
+sudo git switch --detach '기록한 운영 커밋 해시'
+sudo docker compose build webapp
+sudo docker compose up -d --no-deps --force-recreate webapp
+```
+
+HTTPS 주소에서 이전 화면이 열리는지 확인하고 Slack으로 로그인해 조회와 관리 기능을 확인합니다. 복구 후에는 특정 커밋에 머물러 있으므로 다음 배포 전에 운영 브랜치로 돌아갑니다.
 
 ## 8. 사내 LLM 연결 (WireGuard)
 

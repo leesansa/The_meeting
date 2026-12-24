@@ -258,8 +258,9 @@ cp -n .env.example .env
 
 여기서 [docs/setup.md 1절](docs/setup.md)에 따라 Slack 앱을 만들고, 수집할 채널에 봇을 초대한 뒤 `.env`를 채우세요. 값에 `$`나 `#`가 있으면 작은따옴표로 감싸세요.
 
-- `.env`: DB 주소, Slack 토큰, 워크스페이스 도메인과 ID, 관리자 이메일
-- 운영 로그인에는 `MEETING_SLACK_CLIENT_ID`, `MEETING_SLACK_CLIENT_SECRET`, `MEETING_SESSION_SECRET`(32자 이상), `MEETING_PUBLIC_URL`(HTTPS 주소에서 `/oauth2callback` 제외)이 필요합니다.
+### 로컬 첫 실행
+
+`.env`에 DB 주소, Slack 토큰, 워크스페이스 도메인과 ID를 입력합니다. 빈 DB에서 관리 화면을 열려면 개발용 로그인 이메일이 관리자 목록에 있어야 합니다. 아래 예제는 `MEETING_ADMIN_EMAILS='["admin@example.com"]'`을 사용합니다. 주소를 바꾸면 아래 `MEETING_DEV_LOGIN_EMAIL`도 맞추세요.
 
 ```bash
 # 2. DB (이미 쓰는 MySQL 8이 있으면 첫 줄 생략)
@@ -270,7 +271,12 @@ python -m venv .venv && .venv/bin/pip install -e .
 # 3. 채널 목록을 가져온 뒤, 관리 화면에서 수집할 채널 켜기
 .venv/bin/python -m meeting sync-channels slack
 npm --prefix frontend ci && npm --prefix frontend run build
-.venv/bin/uvicorn meeting.webapp.server:create_app --factory --port 8501
+MEETING_ENV=dev MEETING_DEV_LOGIN_EMAIL=admin@example.com .venv/bin/uvicorn meeting.webapp.server:create_app --factory --port 8501
+```
+
+http://127.0.0.1:8501 에서 **관리 → 수집 채널**을 열어 채널을 켜세요.
+
+```bash
 
 # 4. 다른 터미널에서: 지금 한 번 수집하고, 자동 실행 켜기
 .venv/bin/python -m meeting collect slack
@@ -278,6 +284,10 @@ npm --prefix frontend ci && npm --prefix frontend run build
 ```
 
 개발할 때는 서버와 `npm --prefix frontend run dev`를 각각 실행합니다. Slack 로그인 없이 실행하는 방법은 [docs/setup.md 5절](docs/setup.md)에 있습니다.
+
+### HTTPS 운영 실행
+
+[사내 서버 설치 안내 14절](docs/setup.md#14-운영-배포와-자동-실행)에 따라 HTTPS 프록시와 `MEETING_ENV=prod`를 사용합니다. 관리자 목록에는 실제 Slack 이메일을 넣습니다. 운영 로그인에는 `MEETING_SLACK_CLIENT_ID`, `MEETING_SLACK_CLIENT_SECRET`, `MEETING_SESSION_SECRET`(32자 이상), `MEETING_PUBLIC_URL`(HTTPS 주소에서 `/oauth2callback` 제외)이 필요합니다.
 
 | `python -m meeting` 명령 | 하는 일 |
 |---|---|

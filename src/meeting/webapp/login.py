@@ -1,6 +1,7 @@
 """Slack OpenID Connect 로그인과 세션 관리."""
 import time
 
+import httpx
 from authlib.integrations.base_client import OAuthError
 from authlib.integrations.starlette_client import OAuth
 from fastapi import APIRouter, Depends, Request
@@ -9,6 +10,20 @@ from fastapi.responses import RedirectResponse
 from meeting.auth import login_email, oidc_identity_ok
 from meeting.config import Settings
 from meeting.webapp.deps import User, current_user
+
+try:
+    from joserfc.errors import JoseError
+except ImportError:
+    from authlib.jose.errors import JoseError
+
+# Authlib는 httpx2가 설치돼 있으면 우선 사용한다.
+LOGIN_ERRORS = (OAuthError, httpx.HTTPError, JoseError)
+try:
+    import httpx2
+except ImportError:
+    pass
+else:
+    LOGIN_ERRORS += (httpx2.HTTPError,)
 
 router = APIRouter()
 api = APIRouter()
@@ -28,14 +43,17 @@ def slack_client(settings: Settings):
 async def login(request: Request):
     request.session.clear()
     redirect_uri = request.app.state.settings.public_url + "/oauth2callback"
-    return await request.app.state.slack.authorize_redirect(request, redirect_uri)
+    try:
+        return await request.app.state.slack.authorize_redirect(request, redirect_uri)
+    except LOGIN_ERRORS:
+        return RedirectResponse("/?login_error=failed")
 
 
 @router.get("/oauth2callback")
 async def callback(request: Request):
     try:
         token = await request.app.state.slack.authorize_access_token(request)
-    except OAuthError:
+    except LOGIN_ERRORS:
         return RedirectResponse("/?login_error=failed")
     finally:
         # Authlib의 state 검사가 끝난 뒤 이전 세션과 임시 데이터를 지운다.

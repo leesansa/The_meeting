@@ -1,6 +1,10 @@
 from urllib.parse import parse_qs, urlsplit
 
+import httpx
+import httpx2
 import pytest
+from joserfc.errors import JoseError
+from sqlalchemy import event
 from authlib.integrations.base_client import OAuthError
 from fastapi import Depends
 from fastapi.testclient import TestClient
@@ -24,8 +28,22 @@ def test_dev_login_reports_role(sessions):
     assert "default-src 'self'" in r.headers["content-security-policy"]
 
 
-def test_unknown_person_has_no_role(sessions):
+def test_unknown_person_has_no_role(sessions, monkeypatch):
+    monkeypatch.setenv("MEETING_ADMIN_EMAILS", '["new@x.com"]')
+    assert not prod_settings().admin_emails
     assert make_client(sessions, "new@x.com").get("/api/me").json()["role"] == "none"
+
+
+def test_commit_failure_withholds_response(sessions):
+    app = make_client(sessions, "user@x.com").app
+
+    @event.listens_for(sessions, "before_commit")
+    def fail_commit(session):
+        raise RuntimeError("commit failed")
+
+    r = TestClient(app, raise_server_exceptions=False).get("/api/me")
+    assert r.status_code == 500
+    assert "user@x.com" not in r.text
 
 
 def test_role_changes_apply_on_next_request(sessions):
@@ -116,6 +134,35 @@ def test_callback_rejects_other_workspace(client):
 
 def test_callback_failure_returns_to_login(client):
     assert client.get("/oauth2callback?error=1").headers["location"] == "/?login_error=failed"
+    assert client.get("/api/me").status_code == 401
+
+
+@pytest.mark.parametrize("path,method", [
+    ("/login", "load_server_metadata"),
+    ("/oauth2callback", "authorize_access_token"),
+])
+@pytest.mark.parametrize("error", [httpx.ConnectError, httpx2.ConnectError, JoseError])
+def test_slack_failure_returns_to_login(client, monkeypatch, path, method, error):
+    client.get("/oauth2callback")
+
+    async def fail(*args, **kwargs):
+        raise error("failed")
+
+    monkeypatch.setattr(client.app.state.slack, method, fail)
+    r = client.get(path)
+    assert r.is_redirect and r.headers["location"] == "/?login_error=failed"
+    assert client.get("/api/me").status_code == 401
+
+
+@pytest.mark.parametrize("claims", [{"email_verified": False, "email": "user@x.com"},
+                                    {"email_verified": True}])
+def test_callback_rejects_unverified_or_missing_email(client, monkeypatch, claims):
+    async def token(request):
+        return {"userinfo": {"https://slack.com/team_id": "T123", **claims}}
+
+    monkeypatch.setattr(client.app.state.slack, "authorize_access_token", token)
+    r = client.get("/oauth2callback")
+    assert r.is_redirect and r.headers["location"].startswith("/?login_error=")
     assert client.get("/api/me").status_code == 401
 
 

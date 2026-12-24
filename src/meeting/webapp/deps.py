@@ -2,6 +2,7 @@
 import time
 from collections.abc import Iterator
 from dataclasses import dataclass
+from typing import Annotated
 
 from fastapi import Depends, HTTPException, Request
 from sqlalchemy.orm import Session
@@ -23,7 +24,11 @@ def db_session(request: Request) -> Iterator[Session]:
         yield session
 
 
-def current_user(request: Request, session: Session = Depends(db_session)) -> User:
+# 조회 기록 커밋이 끝나야 응답을 보낸다. API에서도 같은 의존성을 써야 트랜잭션을 공유한다.
+DbSession = Annotated[Session, Depends(db_session, scope="function")]
+
+
+def current_user(request: Request, session: DbSession) -> User:
     settings = request.app.state.settings
     # 쿠키가 다시 발급돼도 최초 로그인 시각부터 12시간만 허용한다.
     email = request.session.get("email")

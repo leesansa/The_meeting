@@ -9,7 +9,7 @@
 사내 GPU 서버(vLLM) ──WireGuard──▶  scheduler(요약)   └─◀ backup(매일 02:30)
 ```
 
-> 2026-12-23에 이 순서로 실제 VM에 설치해 HTTPS, Slack 로그인, 수집, 한국어 검색(MySQL 8.4), Slack 알림이 되는 것을 확인했습니다. 스냅샷, 복구 연습, WireGuard와 사내 LLM 연결은 아직 해 보지 않았고, 확인하지 못한 내용은 **확인 필요**로 표시했습니다. 콘솔 메뉴 이름은 조금 다를 수 있습니다. 표에 없는 항목은 기본값 그대로 두세요.
+> 2026-12-23에 이전 화면으로 실제 VM에 설치해 HTTPS, Slack 로그인, 수집, 한국어 검색(MySQL 8.4), Slack 알림이 되는 것을 확인했습니다. 새 화면의 운영 로그인, 스냅샷, 복구 연습, WireGuard와 사내 LLM 연결은 아직 해 보지 않았고, 확인하지 못한 내용은 **확인 필요**로 표시했습니다. 콘솔 메뉴 이름은 조금 다를 수 있습니다. 표에 없는 항목은 기본값 그대로 두세요.
 
 **명령을 실행하는 곳이 두 군데입니다.** 줄 맨 앞을 보고 구분하세요. 둘을 헷갈리면 VM이 아니라 Cloud Shell에 설치하게 됩니다.
 
@@ -125,6 +125,10 @@
    ```
    COMPOSE_FILE=compose.prod.yml:compose.cloud.yml
    MEETING_PUBLIC_HOST=meeting.example.com
+   MEETING_PUBLIC_URL=https://meeting.example.com
+   MEETING_SLACK_CLIENT_ID=<Slack Client ID>
+   MEETING_SLACK_CLIENT_SECRET='<Slack Client Secret>'
+   MEETING_SESSION_SECRET='<openssl rand -hex 32 결과>'
    MEETING_SLACK_BOT_TOKEN=<xoxb-로 시작하는 토큰>
    MEETING_SLACK_WORKSPACE_DOMAIN=<회사 Slack 주소의 .slack.com 앞부분>
    MEETING_SLACK_TEAM_ID=<T로 시작하는 워크스페이스 ID만. 뒤의 /C...는 채널 ID>
@@ -143,7 +147,7 @@
      ```
 
    - `key cannot contain a space` 오류는 설명 줄 앞의 `#`이 지워진 것입니다.
-   - 비밀번호는 작은따옴표로 감쌉니다. 그러지 않으면 `$`가 변수로 읽힙니다. 비밀번호 안에 작은따옴표(`'`)는 쓰지 마세요. 두 비밀번호는 서로 다르게 하고, **처음 실행한 뒤에는 `.env`만 고쳐서는 바뀌지 않습니다.**
+   - 비밀번호와 로그인 설정 등 값에 `$`나 `#`가 있으면 작은따옴표로 감쌉니다. 비밀번호 안에 작은따옴표(`'`)는 쓰지 마세요. 두 비밀번호는 서로 다르게 하고, **처음 실행한 뒤에는 `.env`만 고쳐서는 바뀌지 않습니다.**
    - 운영 채널은 setup.md 14절 2번대로 준비합니다(`chat:write` 권한과 봇 초대). 비워 두면 수집 실패와 백업 경고가 Slack으로 오지 않습니다.
    - 같은 이름이 두 번 있는지 확인합니다. 아무것도 나오지 않아야 합니다.
 
@@ -153,19 +157,7 @@
 
    - 나중에 `.env`를 고치면 `sudo docker compose up -d`를 다시 실행해야 적용됩니다.
 
-5. `.streamlit/secrets.toml`을 만듭니다(setup.md 1절). `redirect_uri`와 Slack 앱의 Redirect URL은 `https://<MEETING_PUBLIC_HOST>/oauth2callback`입니다. `client_id`는 `숫자.숫자` 모양의 **Client ID**입니다. 바로 옆에 있는 `A`로 시작하는 App ID가 아닙니다. `cookie_secret`에는 아래 첫 명령의 결과를 넣습니다. 마지막 명령은 컨테이너의 앱 계정(UID 10001)만 읽게 합니다.
-
-   ```bash
-   openssl rand -hex 32
-   ```
-
-   ```bash
-   sudo cp .streamlit/secrets.toml.example .streamlit/secrets.toml && sudo nano .streamlit/secrets.toml
-   ```
-
-   ```bash
-   sudo chown 10001 .streamlit/secrets.toml && sudo chmod 400 .streamlit/secrets.toml
-   ```
+5. Slack 앱의 **Basic Information**에서 Client ID(`숫자.숫자`)와 Client Secret을 확인해 위의 `.env`에 넣습니다. `MEETING_SESSION_SECRET`은 `openssl rand -hex 32`로 만든 32자 이상의 난수를 씁니다. `MEETING_PUBLIC_URL`에는 실제 HTTPS 주소만 넣습니다. Slack 앱의 **OAuth & Permissions → Redirect URLs**에는 이 주소 뒤에 `/oauth2callback`을 붙여 등록하고 **Save URLs**를 누릅니다.
 
 ## 6. DB 점검
 
@@ -213,16 +205,34 @@ sudo docker compose up -d
 | 보이는 것 | 원인 |
 |---|---|
 | 연결 시간 초과 | 지금 인터넷의 IP가 `meeting-https` 규칙의 IP와 다르거나, 규칙이 다른 프로젝트에 있음 |
-| Slack의 "결함이 있습니다" 화면 | `client_id`에 App ID를 넣음 |
-| `redirect_uri did not match` | Slack 앱에 Redirect URL을 추가하고 **Save URLs**를 누르지 않았거나 주소가 다름 |
+| Slack의 "결함이 있습니다" 화면 | `MEETING_SLACK_CLIENT_ID`에 App ID를 넣음 |
+| `redirect_uri did not match` | Slack 앱에 저장한 Redirect URL이 `MEETING_PUBLIC_URL`에 `/oauth2callback`을 붙인 주소와 다름 |
 | "회사 Slack 워크스페이스 계정으로만…" | `MEETING_SLACK_TEAM_ID`가 다름 |
 | "권한이 없습니다" | `MEETING_ADMIN_EMAILS`가 Slack 계정의 이메일과 다름 |
 
-`.streamlit/secrets.toml`을 고친 뒤에는 `sudo docker compose up -d --force-recreate webapp`을 실행해야 적용됩니다.
+`.env`의 로그인 설정을 고친 뒤에는 `sudo docker compose up -d --force-recreate webapp`을 실행해야 적용됩니다.
 
 **사내 LLM이 아직 없으면** `.env`의 `MEETING_SCHEDULE_DIGEST_CRON=`을 비우고 `sudo docker compose up -d`를 실행하세요. 수집과 조회만 쓰고, 금요일마다 실패 알림이 오지 않습니다.
 
 일정, 알림, 자동 실행 기록, 2주 확인은 setup.md 14절과 같습니다. 명령에서 `-f compose.prod.yml`은 빼고, 앞에 `sudo`를 붙여 쓰세요.
+
+### 기존 운영 서버의 조회 화면 전환
+
+DB 마이그레이션은 없습니다. 전환 후 모든 사용자가 다시 로그인해야 합니다.
+
+1. 기존 `.streamlit/secrets.toml`의 값을 아래 표대로 `.env`에 옮깁니다. 값에 `$`나 `#`가 있으면 작은따옴표로 감쌉니다.
+
+   | 기존 값 | 새 설정 |
+   |---|---|
+   | `auth.slack.client_id` | `MEETING_SLACK_CLIENT_ID` |
+   | `auth.slack.client_secret` | `MEETING_SLACK_CLIENT_SECRET` |
+   | `auth.cookie_secret` | `MEETING_SESSION_SECRET` (32자 이상) |
+   | `redirect_uri`에서 `/oauth2callback`을 뺀 주소 | `MEETING_PUBLIC_URL` |
+
+2. `sudo docker compose build webapp`으로 이미지를 만듭니다.
+3. `sudo docker compose up -d --no-deps --force-recreate webapp`으로 조회 서버를 재시작합니다.
+4. Slack으로 다시 로그인해 조회, 주간 자료, 관리 화면을 모두 확인합니다.
+5. 확인이 끝난 뒤에만 기존 `.streamlit/secrets.toml`을 삭제합니다. 문제가 있으면 이전 커밋에서 2~3번을 다시 실행해 복구해야 하므로 그때까지 파일을 보관하세요.
 
 ## 8. 사내 LLM 연결 (WireGuard)
 

@@ -69,8 +69,10 @@ def test_write_without_header_is_rejected(sessions):
     assert c.post("/api/logout", headers={"X-Meeting-Request": "0"}).status_code == 403
 
 
-def test_server_error_keeps_security_headers(sessions):
-    app = create_app(prod_settings(), sessions)
+def test_server_error_keeps_security_headers(sessions, tmp_path):
+    (tmp_path / "index.html").touch()
+    (tmp_path / "assets").mkdir()
+    app = create_app(prod_settings(), sessions, frontend_dir=tmp_path)
 
     @app.get("/api/error")
     def error():
@@ -82,8 +84,10 @@ def test_server_error_keeps_security_headers(sessions):
     assert "default-src 'self'" in r.headers["content-security-policy"]
 
 
-def test_health_and_disabled_docs(sessions):
-    c = make_client(sessions, None)
+def test_health_and_disabled_docs(sessions, tmp_path):
+    from meeting.config import Settings
+
+    c = TestClient(create_app(Settings(_env_file=None, env="dev", db_host="mysql"), sessions, frontend_dir=tmp_path))
     r = c.get("/api/health")
     assert r.json() == {"ok": True}
     assert r.headers["x-content-type-options"] == "nosniff"
@@ -105,8 +109,10 @@ def test_short_session_secret_is_rejected(sessions):
 
 
 @pytest.fixture
-def client(sessions, monkeypatch):
-    app = create_app(prod_settings(), sessions)
+def client(sessions, monkeypatch, tmp_path):
+    (tmp_path / "index.html").touch()
+    (tmp_path / "assets").mkdir()
+    app = create_app(prod_settings(), sessions, frontend_dir=tmp_path)
 
     async def token(request):
         if "error" in request.query_params:

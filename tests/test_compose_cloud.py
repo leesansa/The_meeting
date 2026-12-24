@@ -76,3 +76,13 @@ def test_backup_folder_is_read_only_for_scheduler(services):
 def test_missing_public_host_stops_with_message(tmp_path):
     r = _config(tmp_path, {k: v for k, v in ENV.items() if k != "MEETING_PUBLIC_HOST"})
     assert r.returncode != 0 and "MEETING_PUBLIC_HOST" in r.stderr
+
+
+def test_webapp_serves_frontend(services):
+    web = services["webapp"]
+    assert web["command"] == ["uvicorn", "meeting.webapp.server:create_app", "--factory",
+                              "--host", "0.0.0.0", "--port", "8501"]
+    assert web["healthcheck"]["test"] == [
+        "CMD", "python", "-c", "import urllib.request; urllib.request.urlopen('http://127.0.0.1:8501/api/health')"
+    ]
+    assert all("secrets.toml" not in str(volume) for volume in web.get("volumes", []))

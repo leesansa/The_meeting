@@ -40,20 +40,12 @@ services:
 
   webapp:
     <<: *app
-    command: ["streamlit", "run", "src/meeting/webapp/app.py", "--server.port", "8501", "--server.address", "0.0.0.0"]
+    command: ["uvicorn", "meeting.webapp.server:create_app", "--factory", "--host", "0.0.0.0", "--port", "8501"]
     ports:
       # 서버 자신에게만 연다. 직원은 사내 HTTPS 리버스 프록시를 거쳐 접속한다 (docs/setup.md 14절).
       - "127.0.0.1:8501:8501"
-    volumes:
-      # 파일이 없으면 Docker가 같은 이름의 폴더를 만들지 않고 시작을 거부한다.
-      - type: bind
-        source: ./.streamlit/secrets.toml
-        target: /app/.streamlit/secrets.toml
-        read_only: true
-        bind:
-          create_host_path: false
     healthcheck:
-      test: ["CMD", "python", "-c", "import urllib.request; urllib.request.urlopen('http://127.0.0.1:8501/_stcore/health')"]
+      test: ["CMD", "python", "-c", "import urllib.request; urllib.request.urlopen('http://127.0.0.1:8501/api/health')"]
       interval: 30s
       retries: 3
 

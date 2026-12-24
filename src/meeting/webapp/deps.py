@@ -20,8 +20,10 @@ class User:
 
 
 def db_session(request: Request) -> Iterator[Session]:
-    with request.app.state.sessions.begin() as session:
+    with request.app.state.sessions() as session:
+        # 채널 동기화는 외부 요청 전에 첫 트랜잭션을 끝내고 같은 세션으로 저장한다.
         yield session
+        session.commit()
 
 
 # 조회 기록 커밋이 끝나야 응답을 보낸다. API에서도 같은 의존성을 써야 트랜잭션을 공유한다.

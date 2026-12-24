@@ -10,17 +10,10 @@ from meeting.domain import ChannelInfo, UserProfile
 from meeting.identity import ensure_identity
 from meeting.messages import upsert_messages
 from tests.test_messages import make_msg
-from tests.webapp_client import make_client
+from tests.webapp_client import last_log, make_client, viewer_client, viewer_id
 
 BODY = {"person_id": None, "start": "2026-12-14", "end": "2026-12-20",
         "platforms": [], "channel_ids": [], "keyword": "배포"}
-
-
-@pytest.fixture
-def viewer_client(sessions, session):
-    session.execute(insert(people).values(email="viewer@x.com", name="Viewer", role="viewer"))
-    session.commit()
-    return make_client(sessions, "viewer@x.com")
 
 
 @pytest.fixture
@@ -35,12 +28,6 @@ def seeded_message(session):
     author = ensure_identity(session, "slack", UserProfile("U1", "Kim", "kim@x.com"))
     upsert_messages(session, channel_id, [(make_msg("1", "배포 완료"), author)])
     session.commit()
-
-
-def last_log(session) -> tuple[str, dict]:
-    row = session.execute(select(access_log.c.action, access_log.c.params)
-                          .order_by(access_log.c.id.desc()).limit(1)).one()
-    return row.action, row.params
 
 
 def test_options_sorted_by_name(viewer_client, seeded_message):

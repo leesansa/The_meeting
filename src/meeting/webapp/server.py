@@ -8,7 +8,7 @@ from starlette.middleware.sessions import SessionMiddleware
 
 from meeting.config import Settings, get_settings
 from meeting.db.engine import make_engine, session_factory
-from meeting.webapp import deps, login
+from meeting.webapp import deps, login, viewer_api
 
 
 def _check_login_settings(settings: Settings) -> None:
@@ -61,5 +61,6 @@ def create_app(settings: Settings | None = None, sessions: sessionmaker | None =
         return {"ok": True}
 
     api.include_router(login.api)
+    api.include_router(viewer_api.router)
     app.include_router(api)
     return app

@@ -1,7 +1,4 @@
 """조회 화면과 관리 화면 (설계 5.5)."""
-import csv
-import io
-from dataclasses import dataclass
 from datetime import UTC, date, datetime, timedelta
 
 import streamlit as st
@@ -12,31 +9,12 @@ from meeting.auth import Role, apply_role_change, log_access, require_admin, rol
 from meeting.channels import apply_channel_toggle, sync_channels
 from meeting.identity import apply_identity_link, link_candidates
 from meeting.job_runs import DAILY, DIGEST, job_health_warnings, recent_runs
-from meeting.db.tables import access_log, channels, collection_state, digests, people
+from meeting.db.tables import access_log, channels, collection_state, people
 from meeting.messages import KST, MessageRow, search_messages, to_kst
+from meeting.webapp.csv_export import rows_to_csv
+from meeting.webapp.digest_list import list_digests
 
-CSV_HEADER = ["시각", "플랫폼", "채널", "작성자", "본문", "원문"]
 ROLE_LABELS = {Role.NONE: "권한 없음", Role.VIEWER: "조회자", Role.ADMIN: "관리자"}
-
-
-_FORMULA_PREFIXES = ("=", "+", "-", "@", "\t", "\r")
-
-
-def _safe_cell(value: str) -> str:
-    """엑셀이 수식으로 실행하지 않도록 수식 시작 문자 앞에 '를 붙인다."""
-    return "'" + value if value.startswith(_FORMULA_PREFIXES) else value
-
-
-def rows_to_csv(rows: list[MessageRow]) -> bytes:
-    """엑셀에서 한글이 깨지지 않도록 UTF-8 BOM을 붙인다."""
-    buf = io.StringIO()
-    w = csv.writer(buf)
-    w.writerow(CSV_HEADER)
-    for r in rows:
-        w.writerow([r.created_at_kst.strftime("%Y-%m-%d %H:%M"), r.platform,
-                    _safe_cell(r.channel_name), _safe_cell(r.author_name), _safe_cell(r.body),
-                    r.permalink])
-    return ("\ufeff" + buf.getvalue()).encode("utf-8")
 
 
 def default_period(now: datetime) -> tuple[date, date]:
@@ -226,30 +204,6 @@ def admin_view(session: Session, admin: tuple[int, Role], collector_factories: d
         st.dataframe([{"작업": JOB_LABELS.get(r.job, r.job), "시작(KST)": _kst(r.started_at),
                        "종료(KST)": _kst(r.finished_at), "상태": r.status, "요약": r.summary}
                       for r in runs], hide_index=True)
-
-
-@dataclass(frozen=True)
-class DigestRow:
-    id: int
-    week_start: date
-    period_end_kst: datetime
-    model: str
-    notion_url: str | None
-    content_md: str
-
-
-def list_digests(session: Session, limit: int = 52) -> list[DigestRow]:
-    rows = session.execute(
-        select(digests.c.id, digests.c.week_start, digests.c.period_end, digests.c.model,
-               digests.c.notion_page_id, digests.c.content_md)
-        .order_by(digests.c.week_start.desc()).limit(limit)
-    )
-    return [
-        DigestRow(r.id, r.week_start, to_kst(r.period_end), r.model,
-                  f"https://www.notion.so/{r.notion_page_id.replace('-', '')}" if r.notion_page_id else None,
-                  r.content_md)
-        for r in rows
-    ]
 
 
 def digests_view(session: Session, viewer: tuple[int, Role]) -> None:

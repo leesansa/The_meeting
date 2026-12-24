@@ -1,7 +1,7 @@
 from datetime import datetime
 
 from meeting.messages import MessageRow
-from meeting.webapp.views import rows_to_csv
+from meeting.webapp.csv_export import rows_to_csv
 
 
 def test_csv_has_bom_and_korean_header():
@@ -41,7 +41,7 @@ def test_list_digests_newest_first_with_notion_url(session):
     from datetime import date
     from sqlalchemy import insert
     from meeting.db.tables import digests
-    from meeting.webapp.views import list_digests
+    from meeting.webapp.digest_list import list_digests
 
     def add(ws, page_id):
         session.execute(insert(digests).values(week_start=ws, period_end=datetime(2026, 12, 20),

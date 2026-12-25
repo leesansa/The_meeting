@@ -1,4 +1,5 @@
 import { useRef, useState } from "react";
+import { flushSync } from "react-dom";
 import ReactMarkdown, { type Components } from "react-markdown";
 import remarkGfm from "remark-gfm";
 import { api, useLoad, type Digest } from "../api";
@@ -29,7 +30,9 @@ export default function DigestsPage() {
   const shown = digests?.find((d) => d.id === selectedId) ?? digests?.[0];
 
   function select(id: number) {
-    setSelectedId(id);
+    // 본문을 key로 새로 만들므로, 그린 뒤에 새 본문으로 포커스를 옮긴다.
+    flushSync(() => setSelectedId(id));
+    article.current?.focus({ preventScroll: true });
     // 긴 본문을 읽다가 주차를 바꾸면 새 본문의 처음부터 보여준다.
     document.documentElement.scrollTop = 0;
   }

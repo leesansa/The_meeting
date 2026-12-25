@@ -121,6 +121,16 @@ def seeded_digest(session):
     session.commit()
 
 
+@pytest.mark.parametrize("with_header", [True, False])
+def test_head_digests_is_rejected_without_logging(viewer_client, session, with_header):
+    if not with_header:
+        del viewer_client.headers["X-Meeting-Request"]
+    response = viewer_client.head("/api/digests")
+    assert response.status_code == 405
+    assert response.content == b""
+    assert session.scalar(select(access_log.c.id)) is None
+
+
 def test_digests_are_logged(viewer_client, session, seeded_digest):
     assert viewer_client.get("/api/digests").json() == [
         {"id": 1, "week_start": "2026-12-14", "period_end": "2026-12-20T09:00:00+09:00",

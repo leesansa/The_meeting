@@ -179,13 +179,37 @@ test("시작일이 종료일보다 늦음", async () => {
   expect(bodies(SEARCH)).toEqual([]);
 });
 
-test.each(["시작일", "종료일"])("%s을 비우면 요청하지 않음", async (name) => {
+test.each([
+  ["시작일을 비우면 종료일 하루", ["시작일"], "2026-12-21", "2026-12-21"],
+  ["종료일을 비우면 시작일 하루", ["종료일"], "2026-12-15", "2026-12-15"],
+  ["둘 다 비우면 기본 기간", ["시작일", "종료일"], "2026-12-15", "2026-12-21"],
+])("%s: 검색, 입력칸, CSV가 같은 기간", async (_, empty, start, end) => {
+  vi.spyOn(HTMLAnchorElement.prototype, "click").mockReturnValue();
+  vi.spyOn(URL, "createObjectURL").mockReturnValue("blob:x");
+  vi.spyOn(URL, "revokeObjectURL").mockReturnValue();
+  const { bodies } = open({ [SEARCH]: [() => found(row(1))], [EXPORT]: [() => new Response("csv")] });
+  await ready();
+  for (const name of empty) fireEvent.change(screen.getByLabelText(name), { target: { value: "" } });
+  await search();
+  await userEvent.click(await screen.findByRole("button", { name: "CSV 받기" }));
+  expect(await screen.findByRole("button", { name: "CSV 받기" })).toBeEnabled();
+  expect(bodies(SEARCH)).toEqual([expect.objectContaining({ start, end })]);
+  expect(bodies(EXPORT)).toEqual(bodies(SEARCH));
+  expect(screen.getByLabelText("시작일")).toHaveValue(start);
+  expect(screen.getByLabelText("종료일")).toHaveValue(end);
+});
+
+test.each(["시작일", "종료일"])("%s을 일부만 입력하면 요청하지 않고 입력을 그대로 둠", async (name) => {
   const { bodies } = open();
   await ready();
-  fireEvent.change(screen.getByLabelText(name), { target: { value: "" } });
+  const input = screen.getByLabelText(name);
+  fireEvent.change(input, { target: { value: "" } });
+  // jsdom에는 날짜 칸을 일부만 입력한 상태가 없다.
+  Object.defineProperty(input, "validity", { value: { badInput: true } });
   await search();
-  expect(screen.getByRole("alert")).toHaveTextContent("시작일과 종료일을 입력하세요.");
+  expect(screen.getByRole("alert")).toHaveTextContent("날짜를 끝까지 입력하세요.");
   expect(bodies(SEARCH)).toEqual([]);
+  expect(input).toHaveValue("");
 });
 
 test("키워드는 200자까지", async () => {
@@ -261,4 +285,28 @@ test("펼친 뒤 창을 넓혀 잘리지 않게 되면 접을 때 버튼을 없�
   expect(screen.queryByRole("button", { name: /더 보기|접기/ })).not.toBeInTheDocument();
   // 버튼이 사라져도 다음 Tab이 읽던 메시지에서 이어져야 한다.
   expect(screen.getByRole("article")).toHaveFocus();
+});
+
+test("창 크기 때문에 더 보기가 사라지면 포커스를 그 메시지로 옮김", async () => {
+  let height = 300;
+  vi.spyOn(Element.prototype, "scrollHeight", "get").mockImplementation(() => height);
+  vi.spyOn(Element.prototype, "clientHeight", "get").mockReturnValue(100);
+  const focus = vi.spyOn(HTMLElement.prototype, "focus");
+  open({ [SEARCH]: [() => found(row(1), row(2))] });
+  await ready();
+  await search();
+  const resize = (next: number) => {
+    height = next;
+    act(() => { window.dispatchEvent(new Event("resize")); });
+  };
+  (await screen.findAllByRole("button", { name: "더 보기" }))[1].focus();
+  resize(100);
+  expect(screen.queryByRole("button", { name: "더 보기" })).not.toBeInTheDocument();
+  expect(screen.getAllByRole("article")[1]).toHaveFocus();
+  expect(focus).toHaveBeenLastCalledWith({ preventScroll: true });
+
+  resize(300);
+  keyword().focus();
+  resize(100);
+  expect(keyword()).toHaveFocus();
 });

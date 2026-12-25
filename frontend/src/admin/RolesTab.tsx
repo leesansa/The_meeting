@@ -1,5 +1,5 @@
 import { useEffect, useState } from "react";
-import { api, ROLE_LABELS, useLoad, type Person, type Role } from "../api";
+import { api, FORBIDDEN, ROLE_LABELS, useLoad, type Person, type Role } from "../api";
 import { ChangeNotices, LoadState } from "./notices";
 import { useChange } from "./useChange";
 
@@ -55,7 +55,8 @@ export default function RolesTab({ active }: { active: boolean }) {
                         const role = e.target.value;
                         change(p.id, `${p.name} (${p.email})`, () => api.send(
                           "PATCH", `/api/admin/people/${p.id}/role`, { expected: p.role, role },
-                        ));
+                          // 자기 권한을 낮췄을 수 있으므로 App이 권한을 다시 읽게 한다.
+                        ).then(() => { window.dispatchEvent(new Event(FORBIDDEN)); }));
                       }}
                     >
                       {ROLES.map((role) => <option key={role} value={role}>{ROLE_LABELS[role]}</option>)}

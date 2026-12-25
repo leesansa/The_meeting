@@ -1,3 +1,4 @@
+import logging
 from urllib.parse import parse_qs, urlsplit
 
 import httpx
@@ -8,11 +9,27 @@ from sqlalchemy import event
 from authlib.integrations.base_client import OAuthError
 from fastapi import Depends, Request
 from fastapi.testclient import TestClient
+from uvicorn.logging import AccessFormatter
 
 from meeting.db.tables import people
 from meeting.webapp.server import create_app
 from meeting.webapp import deps
 from tests.webapp_client import make_client, prod_settings
+
+
+@pytest.mark.parametrize("path", ["/oauth2callback", "/api/digests"])
+def test_access_log_omits_query(sessions, path):
+    logger = logging.getLogger("uvicorn.access")
+    make_client(sessions, None)
+    filters = logger.filters.copy()
+    make_client(sessions, None)
+    assert logger.filters == filters
+
+    args = ("127.0.0.1:1234", "GET", f"{path}?code=secret&state=nonce", "1.1", 302)
+    record = logger.makeRecord(logger.name, logging.INFO, __file__, 0, '%s - "%s %s HTTP/%s" %d', args, None)
+    assert logger.filter(record)
+    formatter = AccessFormatter("%(request_line)s %(status_code)s", use_colors=False)
+    assert formatter.format(record) == f"GET {path} HTTP/1.1 302 Found"
 
 
 def test_me_requires_login(sessions):

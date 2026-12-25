@@ -18,7 +18,10 @@ function open(...replies: (() => Response)[]) {
 const show = (...rows: Digest[]) => open(() => Response.json(rows));
 const weeks = () => within(screen.getByRole("navigation", { name: "주차" })).getAllByRole("button");
 
-afterEach(() => vi.unstubAllEnvs());
+afterEach(() => {
+  vi.unstubAllEnvs();
+  vi.restoreAllMocks();
+});
 
 test("최신 자료를 먼저 표시", async () => {
   const fetch = show(digest(2), digest(1, { week_start: "2026-12-07" }));
@@ -40,11 +43,15 @@ test("주차 선택", async () => {
   const fetch = show(digest(2), digest(1, { week_start: "2026-12-07" }));
   await screen.findByText("본문 2");
   document.documentElement.scrollTop = 500;
+  const focus = vi.spyOn(HTMLElement.prototype, "focus");
   await userEvent.click(screen.getByRole("button", { name: "2026년 12월 7일 주" }));
   expect(screen.getByText("본문 1")).toBeVisible();
   expect(screen.queryByText("본문 2")).not.toBeInTheDocument();
   expect(weeks().map((b) => b.getAttribute("aria-current"))).toEqual([null, "true"]);
   expect(document.documentElement.scrollTop).toBe(0);
+  // 나머지 주차 버튼을 지나지 않고 바로 새 본문을 읽을 수 있어야 한다.
+  expect(screen.getByRole("article")).toHaveFocus();
+  expect(focus).toHaveBeenLastCalledWith({ preventScroll: true });
   expect(fetch).toHaveBeenCalledTimes(1);
 });
 

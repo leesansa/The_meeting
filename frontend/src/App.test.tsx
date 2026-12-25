@@ -1,4 +1,4 @@
-import { act, render, screen } from "@testing-library/react";
+import { act, fireEvent, render, screen, waitFor } from "@testing-library/react";
 import userEvent from "@testing-library/user-event";
 import { MemoryRouter, useLocation } from "react-router-dom";
 import { api, type Me } from "./api";
@@ -14,7 +14,7 @@ function Path() {
 }
 
 /** /api/me는 me를 차례로 돌려주고(마지막 값은 반복), 선택 목록과 관리 화면의 공통 요청은 비어 있고, 그 밖의 요청은 other를 돌려준다. */
-function open(path: string, me: (Me | number | Promise<Me>)[], other: (url: string) => Response = () => Response.json([])) {
+function open(path: string, me: (Me | number | Promise<Me>)[], other: (url: string) => Response | Promise<Response> = () => Response.json([])) {
   const queue = [...me];
   const fetch = vi.fn(async (url: string) => {
     if (url === "/api/search-options") return Response.json({ people: [], channels: [] });
@@ -97,6 +97,38 @@ test("자기 권한을 없애면 권한 없음 화면", async () => {
   await demoteSelf(none, "권한 없음");
   expect(await screen.findByText("권한이 없습니다. 관리자에게 문의하세요.")).toBeVisible();
   expect(screen.queryByRole("navigation")).not.toBeInTheDocument();
+});
+
+test("자기 권한을 낮추는 중에 다른 탭으로 옮겨도 관리 화면을 닫음", async () => {
+  let answer!: () => void;
+  const saved = new Promise<Response>((resolve) => { answer = () => resolve(new Response(null, { status: 204 })); });
+  open("/admin/roles", [admin, viewer], (url) => (
+    url === "/api/admin/people/1/role" ? saved : Response.json([{ id: 1, name: "팀장", email: admin.email, role: "admin" }])
+  ));
+  await userEvent.selectOptions(await screen.findByRole("combobox", { name: /팀장/ }), "조회자");
+  await userEvent.click(screen.getByRole("link", { name: "자동 실행" }));
+  await act(async () => answer());
+  await heading("발언 조회");
+  expect(screen.queryByRole("link", { name: "관리" })).not.toBeInTheDocument();
+});
+
+test("다른 사람의 권한을 바꾸면 화면과 안내를 유지", async () => {
+  const people = [{ id: 1, name: "김민수", email: "m@example.com", role: "viewer" }, { id: 2, name: "이영희", email: "y@example.com", role: "viewer" }];
+  const { meCalls } = open("/admin/roles", [admin], (url) => {
+    if (url === "/api/admin/people/1/role") return fail(500);
+    if (url === "/api/admin/people/2/role") return new Response(null, { status: 204 });
+    return Response.json(people);
+  });
+  const title = await heading("관리");
+  // 두 변경을 겹쳐 보내 실패 안내가 남아 있게 한다.
+  const [first, second] = await screen.findAllByRole("combobox");
+  fireEvent.change(first, { target: { value: "admin" } });
+  fireEvent.change(second, { target: { value: "admin" } });
+  await waitFor(() => expect(meCalls()).toBe(2));
+  await waitFor(() => screen.getAllByRole("combobox").forEach((box) => expect(box).toBeEnabled()));
+  expect(screen.getByRole("heading", { level: 1 })).toBe(title);
+  expect(screen.getByText(/김민수 \(m@example\.com\): /)).toBeVisible();
+  expect(screen.getByTestId("path")).toHaveTextContent("/admin/roles");
 });
 
 test("사용 중 만료", async () => {

@@ -1,3 +1,4 @@
+import type { SubmitEvent } from "react";
 import { PLATFORM_LABELS, type Channel, type Person, type Platform, type SearchRequest } from "../api";
 import MultiSelect from "./MultiSelect";
 
@@ -10,7 +11,7 @@ interface Props {
   options?: SearchOptions;
   form: SearchRequest;
   onChange: (form: SearchRequest) => void;
-  onSearch: () => void;
+  onSearch: (unfinishedDate: boolean) => void;
   searching: boolean;
 }
 
@@ -20,9 +21,15 @@ const PLATFORMS = (Object.keys(PLATFORM_LABELS) as Platform[])
 export default function Filters({ options, form, onChange, onSearch, searching }: Props) {
   const set = (change: Partial<SearchRequest>) => onChange({ ...form, ...change });
 
+  function submit(e: SubmitEvent<HTMLFormElement>) {
+    e.preventDefault();
+    // 일부만 입력한 날짜는 값이 ""이라서 비운 칸과 구별되지 않는다.
+    onSearch([...e.currentTarget.querySelectorAll("input")].some((input) => input.validity.badInput));
+  }
+
   return (
     // noValidate: 브라우저의 말풍선 대신 화면의 안내를 보여준다.
-    <form className="filters" noValidate onSubmit={(e) => { e.preventDefault(); onSearch(); }}>
+    <form className="filters" noValidate onSubmit={submit}>
       <div className="filters-keyword">
         <input
           className="input"

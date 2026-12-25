@@ -9,9 +9,9 @@ type View =
   | { state: "error"; message: string; request?: SearchRequest }
   | { state: "done"; id: number; request: SearchRequest; rows: MessageRow[]; limit: number };
 
-function invalid({ start, end }: SearchRequest): string | undefined {
-  if (!start || !end) return "시작일과 종료일을 입력하세요.";
-  if (start > end) return "시작일이 종료일보다 늦습니다.";
+/** 하나만 있으면 그 하루, 둘 다 비었으면 기본 기간으로 찾는다. */
+function fillPeriod({ start, end }: SearchRequest) {
+  return start || end ? { start: start || end, end: end || start } : defaultPeriod(new Date());
 }
 
 function statusText(view: View): string {
@@ -52,13 +52,24 @@ export default function SearchPage() {
   function search(request: SearchRequest) {
     const id = ++latest.current;
     const show = (next: View) => { if (id === latest.current) setView(next); };
-    const problem = invalid(request);
-    if (problem) return show({ state: "error", message: problem });
     show({ state: "searching" });
     api.send<{ rows: MessageRow[]; limit: number }>("POST", "/api/messages/search", request).then(
       (found) => show({ state: "done", id, request, ...found }),
       (e: ApiError) => show({ state: "error", message: e.message, request }),
     );
+  }
+
+  function reject(message: string) {
+    latest.current++;
+    setView({ state: "error", message });
+  }
+
+  function submit(unfinishedDate: boolean) {
+    if (unfinishedDate) return reject("날짜를 끝까지 입력하세요.");
+    const request = { ...form, ...fillPeriod(form) };
+    setForm(request);
+    if (request.start > request.end) return reject("시작일이 종료일보다 늦습니다.");
+    search(request);
   }
 
   const failed = view.state === "error" ? view.request : undefined;
@@ -75,7 +86,7 @@ export default function SearchPage() {
         options={options.data}
         form={form}
         onChange={setForm}
-        onSearch={() => search(form)}
+        onSearch={submit}
         searching={view.state === "searching"}
       />
       <div className="result-bar">

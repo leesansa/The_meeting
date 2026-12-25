@@ -1,4 +1,5 @@
 """조회 화면용 FastAPI 서버."""
+import logging
 import secrets
 from pathlib import Path
 
@@ -25,8 +26,19 @@ def _check_login_settings(settings: Settings) -> None:
         raise ValueError("MEETING_SESSION_SECRET은 32자 이상이어야 합니다")
 
 
+def _strip_access_query(record: logging.LogRecord) -> bool:
+    args = record.args
+    if isinstance(args, tuple) and len(args) == 5 and isinstance(args[2], str) and "?" in args[2]:
+        record.args = (*args[:2], args[2].partition("?")[0], *args[3:])
+    return True
+
+
+def _is_api_path(path: str) -> bool:
+    return path == "/api" or path.startswith("/api/")
+
+
 def _security_headers(request: Request, response: Response) -> Response:
-    if request.url.path == "/api" or request.url.path.startswith("/api/"):
+    if _is_api_path(request.url.path):
         response.headers["Cache-Control"] = "no-store"
     response.headers["Content-Security-Policy"] = (
         "default-src 'self'; img-src 'self' data:; style-src 'self' 'unsafe-inline'; "
@@ -47,8 +59,10 @@ def _head_requests(app: ASGIApp) -> ASGIApp:
                 message = {**message, "body": b""}
             await send(message)
 
-        # Uvicorn도 원본 scope의 메서드로 HEAD 응답을 판별한다.
-        await app({**scope, "method": "GET"}, receive, send_headers)
+        if not _is_api_path(scope["path"]):
+            # Uvicorn도 원본 scope의 메서드로 HEAD 응답을 판별한다.
+            scope = {**scope, "method": "GET"}
+        await app(scope, receive, send_headers)
 
     return dispatch
 
@@ -65,6 +79,7 @@ def create_app(
         if not index.is_file():
             raise ValueError(f"{index} 파일이 없습니다. 화면을 먼저 빌드하세요.")
 
+    logging.getLogger("uvicorn.access").addFilter(_strip_access_query)
     app = FastAPI(docs_url=None, redoc_url=None, openapi_url=None)
     app.state.settings = settings
     app.state.sessions = sessions or session_factory(make_engine(settings.database_url))
@@ -87,7 +102,7 @@ def create_app(
 
     api = APIRouter(prefix="/api", dependencies=[Depends(deps.require_request_header)])
 
-    @api.get("/health")
+    @api.api_route("/health", methods=["GET", "HEAD"])
     def health():
         return {"ok": True}
 

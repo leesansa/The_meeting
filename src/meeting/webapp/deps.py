@@ -57,5 +57,5 @@ def require_admin_user(user: User = Depends(current_user)) -> User:
 
 
 def require_request_header(request: Request) -> None:
-    if request.method != "GET" and request.headers.get("X-Meeting-Request") != "1":
+    if request.method not in {"GET", "HEAD"} and request.headers.get("X-Meeting-Request") != "1":
         raise HTTPException(403)

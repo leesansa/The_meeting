@@ -6,6 +6,7 @@ import httpx2
 import pytest
 from joserfc.errors import JoseError
 from sqlalchemy import event
+from sqlalchemy.orm import sessionmaker
 from authlib.integrations.base_client import OAuthError
 from fastapi import Depends, Request
 from fastapi.testclient import TestClient
@@ -18,11 +19,11 @@ from tests.webapp_client import make_client, prod_settings
 
 
 @pytest.mark.parametrize("path", ["/oauth2callback", "/api/digests"])
-def test_access_log_omits_query(sessions, path):
+def test_access_log_omits_query(path):
     logger = logging.getLogger("uvicorn.access")
-    make_client(sessions, None)
+    make_client(sessionmaker(), None)
     filters = logger.filters.copy()
-    make_client(sessions, None)
+    make_client(sessionmaker(), None)
     assert logger.filters == filters
 
     args = ("127.0.0.1:1234", "GET", f"{path}?code=secret&state=nonce", "1.1", 302)
@@ -79,17 +80,17 @@ def test_role_changes_apply_on_next_request(sessions):
     assert c.get("/viewer").status_code == 403
 
 
-def test_write_without_header_is_rejected(sessions):
-    c = make_client(sessions, "boss@x.com")
+def test_write_without_header_is_rejected():
+    c = make_client(sessionmaker(), "boss@x.com")
     del c.headers["X-Meeting-Request"]
     assert c.post("/api/logout").status_code == 403
     assert c.post("/api/logout", headers={"X-Meeting-Request": "0"}).status_code == 403
 
 
-def test_server_error_keeps_security_headers(sessions, tmp_path):
+def test_server_error_keeps_security_headers(tmp_path):
     (tmp_path / "index.html").touch()
     (tmp_path / "assets").mkdir()
-    app = create_app(prod_settings(), sessions, frontend_dir=tmp_path)
+    app = create_app(prod_settings(), sessionmaker(), frontend_dir=tmp_path)
 
     @app.get("/api/error")
     def error():
@@ -101,10 +102,10 @@ def test_server_error_keeps_security_headers(sessions, tmp_path):
     assert "default-src 'self'" in r.headers["content-security-policy"]
 
 
-def test_health_and_disabled_docs(sessions, tmp_path):
+def test_health_and_disabled_docs(tmp_path):
     from meeting.config import Settings
 
-    c = TestClient(create_app(Settings(_env_file=None, env="dev", db_host="mysql"), sessions, frontend_dir=tmp_path))
+    c = TestClient(create_app(Settings(_env_file=None, env="dev", db_host="mysql"), sessionmaker(), frontend_dir=tmp_path))
     r = c.get("/api/health")
     assert r.json() == {"ok": True}
     assert r.headers["x-content-type-options"] == "nosniff"
@@ -115,14 +116,14 @@ def test_health_and_disabled_docs(sessions, tmp_path):
 
 @pytest.mark.parametrize("missing", ["slack_client_id", "slack_client_secret", "session_secret",
                                      "public_url", "slack_team_id"])
-def test_prod_refuses_to_start_without_login_settings(sessions, missing):
+def test_prod_refuses_to_start_without_login_settings(missing):
     with pytest.raises(ValueError, match=f"MEETING_{missing.upper()}"):
-        create_app(prod_settings(**{missing: ""}), sessions)
+        create_app(prod_settings(**{missing: ""}), sessionmaker())
 
 
-def test_short_session_secret_is_rejected(sessions):
+def test_short_session_secret_is_rejected():
     with pytest.raises(ValueError, match="MEETING_SESSION_SECRET"):
-        create_app(prod_settings(session_secret="s" * 31), sessions)
+        create_app(prod_settings(session_secret="s" * 31), sessionmaker())
 
 
 @pytest.fixture

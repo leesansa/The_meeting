@@ -1,4 +1,4 @@
-import { memo, useCallback, useLayoutEffect, useRef, useState } from "react";
+import { memo, useCallback, useLayoutEffect, useMemo, useRef, useState } from "react";
 import { flushSync } from "react-dom";
 import { PLATFORM_LABELS, type MessageRow } from "../api";
 import { clockTime, groupByDay, splitByKeyword } from "./text";
@@ -40,6 +40,7 @@ const Message = memo(function Message({ row, keyword, long, measure }: MessagePr
 /** 결과가 바뀌면 key로 새로 만든다. 그래야 펼친 상태가 다음 결과로 넘어가지 않는다. */
 export default memo(function MessageList({ rows, keyword }: { rows: MessageRow[]; keyword: string }) {
   const list = useRef<HTMLDivElement>(null);
+  const groups = useMemo(() => groupByDay(rows), [rows]);
   const [longIds, setLongIds] = useState<ReadonlySet<number>>(new Set());
 
   // 줄마다 관찰자를 두지 않고, 잘렸는지를 목록 전체에서 한 번에 잰다.
@@ -72,7 +73,7 @@ export default memo(function MessageList({ rows, keyword }: { rows: MessageRow[]
 
   return (
     <div className="messages" ref={list}>
-      {groupByDay(rows).map((group) => (
+      {groups.map((group) => (
         <section key={group.rows[0].id}>
           <h2>{group.day}</h2>
           {group.rows.map((row) => <Message key={row.id} row={row} keyword={keyword} long={longIds.has(row.id)} measure={measure} />)}

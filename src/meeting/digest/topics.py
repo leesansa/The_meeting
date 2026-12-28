@@ -49,15 +49,20 @@ def _batches(lines: list[str], max_chars: int) -> list[list[str]]:
 def group_topics(llm: LLMClient, summaries: list[ThreadSummary], max_chars: int = 6000) -> list[Topic]:
     if len(summaries) <= 1:
         return [_own_topic(s) for s in summaries]
-    by_label = {f"T{n}": s for n, s in enumerate(summaries, start=1)}
     lines = [_line(n, s) for n, s in enumerate(summaries, start=1)]
 
     topics: list[Topic] = []
     assigned: set[str] = set()
+    offset = 0
     for batch in _batches(lines, max_chars):
+        by_label = {f"T{i + 1}": summaries[i] for i in range(offset, offset + len(batch))}
+        offset += len(batch)
         data = ask_json(llm, TOPIC_SYSTEM_PROMPT, "\n".join(batch), lambda d: isinstance(d.get("topics"), list))
         for raw in data["topics"] if data else []:
             if not isinstance(raw, dict):
+                continue
+            title = str(raw.get("title") or "").strip()
+            if not title:
                 continue
             keys = []
             for label in list_field(raw, "threads"):
@@ -65,8 +70,7 @@ def group_topics(llm: LLMClient, summaries: list[ThreadSummary], max_chars: int 
                 if s and s.thread_key not in assigned:
                     assigned.add(s.thread_key)
                     keys.append(s.thread_key)
-            title = str(raw.get("title") or "").strip()
-            if keys and title:
+            if keys:
                 topics.append(Topic(title, str(raw.get("summary") or "").strip(), tuple(keys)))
     topics += [_own_topic(s) for s in summaries if s.thread_key not in assigned]
     return topics

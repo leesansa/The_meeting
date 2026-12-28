@@ -3,6 +3,9 @@ import sys
 from datetime import UTC, date, datetime
 from pathlib import Path
 
+from meeting.config import get_settings
+from meeting.jobs import collect_platform, make_collector
+
 
 def _alembic_config():
     from alembic.config import Config
@@ -12,24 +15,9 @@ def _alembic_config():
     return cfg
 
 
-def _settings():
-    from meeting.config import get_settings
-    return get_settings()
-
-
 def _sessions(settings):
     from meeting.db.engine import make_engine, session_factory
     return session_factory(make_engine(settings.database_url))
-
-
-def _collector(platform: str, settings):
-    from meeting.jobs import make_collector
-    return make_collector(platform, settings)
-
-
-def _run(sessions, collector, settings):
-    from meeting.jobs import collect_platform
-    return collect_platform(sessions, collector, settings, datetime.now(UTC))
 
 
 def _digest_deps(settings, publish: bool = True):
@@ -133,7 +121,7 @@ def main(argv: list[str] | None = None) -> int:
         command.upgrade(_alembic_config(), "head")
         return 0
 
-    settings = _settings()
+    settings = get_settings()
 
     if args.command == "db-check":
         from meeting.db import check
@@ -175,7 +163,7 @@ def main(argv: list[str] | None = None) -> int:
             return 1
         return 0
 
-    collector = _collector(args.platform, settings)
+    collector = make_collector(args.platform, settings)
 
     if args.command == "sync-channels":
         from meeting.channels import sync_channels
@@ -189,7 +177,7 @@ def main(argv: list[str] | None = None) -> int:
         print(f"채널 {len(infos)}개 동기화 완료. 관리 화면에서 수집할 채널을 켜세요.")
         return 0
 
-    reports = _run(sessions, collector, settings)
+    reports = collect_platform(sessions, collector, settings, datetime.now(UTC))
     for r in reports:
         status = f"ERROR {r.error}" if r.error else "ok"
         print(f"channel={r.channel_id} saved={r.saved} deleted={r.deleted} {status}")

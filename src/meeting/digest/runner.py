@@ -42,7 +42,7 @@ def _activity(session: Session, start: datetime, end: datetime) -> list[ChannelA
         .join(channels, channels.c.id == messages.c.channel_id)
         .where(messages.c.deleted.is_(False),
                messages.c.created_at >= to_utc_naive(start), messages.c.created_at < to_utc_naive(end))
-        .group_by(messages.c.platform, channels.c.name)
+        .group_by(channels.c.id, messages.c.platform, channels.c.name)
     )
     return [ChannelActivity(p, n, c, u) for p, n, c, u in rows]
 
@@ -100,10 +100,9 @@ def run_digest(sessions: sessionmaker, llm: LLMClient, publisher: NotionPublishe
         with sessions.begin() as s:
             s.execute(digests.update().where(digests.c.id == row.id).values(notion_page_id=pid))
 
-    page_id = row.notion_page_id
+    page_id = None
     if publisher is not None:
         page_id = publisher.publish(digest_title(digest), digest.week_start,
                                     render_notion_blocks(digest, links), row.notion_page_id,
                                     on_created=save_page_id)
-        save_page_id(page_id)
     return DigestResult(digest.week_start, row.id, page_id, digest.failed_threads)

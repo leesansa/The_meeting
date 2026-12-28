@@ -1,4 +1,6 @@
 """테스트용 가짜 LLM과 가짜 Notion."""
+from types import SimpleNamespace
+
 from meeting.llm import LLMUnavailable
 
 
@@ -27,12 +29,8 @@ class FakeLLM:
 
 def notion_error(code: str, status: int = 400):
     import httpx
-    from notion_client import APIResponseError
-    return APIResponseError(code, status, code, httpx.Headers(), "")
-
-
-class _NS:
-    pass
+    from notion_client.errors import APIErrorCode, APIResponseError
+    return APIResponseError(APIErrorCode(code), status, code, httpx.Headers(), "")
 
 
 class FakeNotion:
@@ -47,20 +45,9 @@ class FakeNotion:
         self._always_fail = always_fail
         self._fail_append = fail_next_append_with
         self._n = 0
-        self.pages_api = _NS()
-        self.pages_api.create = self._create
-        self.pages_api.retrieve = self._retrieve
-        self.pages_api.update = self._update
-        self.blocks = _NS()
-        self.blocks.delete = self._delete
-        self.blocks.children = _NS()
-        self.blocks.children.list = self._list
-        self.blocks.children.append = self._append
-
-    @property
-    def pages(self):
-        """API 호출(create/retrieve/update)과 테스트용 dict 조회를 함께 지원한다."""
-        return _PagesView(self)
+        self.pages = SimpleNamespace(create=self._create, retrieve=self._retrieve, update=self._update)
+        self.blocks = SimpleNamespace(delete=self._delete,
+                                      children=SimpleNamespace(list=self._list, append=self._append))
 
     def _check(self):
         if self._always_fail:
@@ -129,15 +116,3 @@ class FakeNotion:
 
     def append_batches(self, page_id):
         return self._batches[page_id]
-
-
-class _PagesView(dict):
-    def __init__(self, fake):
-        super().__init__(fake.store)
-        self._fake = fake
-        self.create = fake.pages_api.create
-        self.retrieve = fake.pages_api.retrieve
-        self.update = fake.pages_api.update
-
-    def __getitem__(self, key):
-        return self._fake.store[key]

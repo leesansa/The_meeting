@@ -9,7 +9,8 @@ from tests.conftest import ROOT
 
 pytestmark = pytest.mark.skipif(not shutil.which("docker"), reason="Docker CLI 없음")
 PASSWORD = 'p@ss$x#1"q'
-ENV = {"MYSQL_ROOT_PASSWORD": "root-pw", "MYSQL_APP_PASSWORD": f"'{PASSWORD}'",
+ENV = {"MEETING_ENV": "dev", "MEETING_DEV_LOGIN_EMAIL": "dev@example.com",
+       "MYSQL_ROOT_PASSWORD": "root-pw", "MYSQL_APP_PASSWORD": f"'{PASSWORD}'",
        "MEETING_PUBLIC_HOST": "meeting.example.com", "MEETING_SLACK_BOT_TOKEN": "xoxb-test",
        "MEETING_SLACK_CLIENT_SECRET": "client-secret", "MEETING_SESSION_SECRET": "session-secret",
        "COMPOSE_FILE": "compose.prod.yml:compose.cloud.yml"}
@@ -31,9 +32,9 @@ def _services(tmp_path, env):
     return json.loads(r.stdout)["services"]
 
 
-@pytest.fixture
-def services(tmp_path):
-    return _services(tmp_path, ENV)
+@pytest.fixture(scope="module")
+def services(tmp_path_factory):
+    return _services(tmp_path_factory.mktemp("compose"), ENV)
 
 
 def _plain(value):
@@ -49,6 +50,10 @@ def test_base_config_is_unchanged_without_cloud_file(tmp_path):
 @pytest.mark.parametrize("files", ["compose.prod.yml", ENV["COMPOSE_FILE"]])
 def test_only_webapp_receives_login_secrets(tmp_path, files):
     services = _services(tmp_path, ENV | {"COMPOSE_FILE": files})
+    for name in ("webapp", "scheduler", "migrate"):
+        env = services[name]["environment"]
+        assert env["MEETING_ENV"] == "prod" and env["MEETING_DEV_LOGIN_EMAIL"] == ""
+        assert env["MYSQL_ROOT_PASSWORD"] == env["MYSQL_APP_PASSWORD"] == ""
     web = services["webapp"]["environment"]
     for key in ("MEETING_SLACK_CLIENT_SECRET", "MEETING_SESSION_SECRET"):
         assert web[key] == ENV[key]

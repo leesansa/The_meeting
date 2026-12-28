@@ -151,9 +151,9 @@ def _failing_slack(code):
 @pytest.mark.parametrize(("code", "hint"), [
     ("missing_scope", "channels:read"), ("invalid_auth", "MEETING_SLACK_BOT_TOKEN"), ("ratelimited", "ratelimited")])
 def test_sync_channels_explains_slack_errors(monkeypatch, capsys, code, hint):
-    monkeypatch.setattr(cli, "_settings", lambda: None)
+    monkeypatch.setattr(cli, "get_settings", lambda: None)
     monkeypatch.setattr(cli, "_sessions", lambda settings: None)
-    monkeypatch.setattr(cli, "_collector", lambda platform, settings: _failing_slack(code))
+    monkeypatch.setattr(cli, "make_collector", lambda platform, settings: _failing_slack(code))
     assert cli.main(["sync-channels", "slack"]) == 1
     assert hint in capsys.readouterr().out
 

@@ -1,5 +1,6 @@
 import { useRef, useState } from "react";
 import { api, useLoad, type ApiError, type MessageRow, type SearchRequest } from "../api";
+import { LoadState } from "../LoadState";
 import Filters, { type SearchOptions } from "./Filters";
 import MessageList from "./MessageList";
 import { defaultPeriod } from "./text";
@@ -76,12 +77,7 @@ export default function SearchPage() {
   return (
     <>
       <h1>발언 조회</h1>
-      {options.error && (
-        <div className="notice notice-error" role="alert">
-          <p>사람과 채널 목록을 불러오지 못했습니다. {options.error.message}</p>
-          <button className="btn-text" onClick={options.reload} disabled={options.loading}>다시 시도</button>
-        </div>
-      )}
+      {options.error && <LoadState of={options} what="사람과 채널 목록을" />}
       <Filters
         options={options.data}
         form={form}

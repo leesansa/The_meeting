@@ -45,7 +45,6 @@ class Todo:
 @dataclass(frozen=True)
 class ThreadSummary:
     thread_key: str
-    platform: str
     channel_name: str
     summary: list[Item]
     decisions: list[Item]
@@ -142,7 +141,7 @@ def summarize_thread_with_stats(llm: LLMClient, thread: Thread,
         dropped += v.dropped
     if not (summary or decisions or issues or todos):
         return None, dropped  # 근거가 맞는 항목이 하나도 없으면 실패로 센다.
-    return ThreadSummary(thread.key, thread.platform, thread.channel_name,
+    return ThreadSummary(thread.key, thread.channel_name,
                          summary, decisions, issues, todos), dropped
 
 

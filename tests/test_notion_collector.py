@@ -282,10 +282,9 @@ def test_comment_with_text_and_attachment():
 
 
 def test_fake_matches_api_shapes():
-    from meeting.collectors.notion import _dt
     ws = channel_ws()
     assert ws.pages["p-a"]["created_time"].endswith(".000Z")
-    assert _dt(ws.pages["p-a"]["created_time"]) == OLD
+    assert datetime.fromisoformat(ws.pages["p-a"]["created_time"]) == OLD
     ws.hide("p-b")
     with pytest.raises(Exception) as err:
         ws.client.comments.list(block_id="p-b")

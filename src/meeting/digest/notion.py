@@ -35,7 +35,7 @@ class NotionPublisher:
         try:
             page = self._call(self._client.pages.retrieve, page_id=page_id)
         except APIResponseError as e:
-            if str(e.code) == "object_not_found":
+            if e.code == "object_not_found":
                 return False
             raise
         return not (page.get("archived") or page.get("in_trash"))

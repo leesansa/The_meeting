@@ -6,6 +6,10 @@ x-app: &app
   env_file: .env
   environment: &db-env
     # 접속 정보를 항목별로 넘긴다 (비밀번호에 기호가 있어도 접속 주소가 깨지지 않음).
+    MEETING_ENV: prod
+    MEETING_DEV_LOGIN_EMAIL: ""
+    MYSQL_ROOT_PASSWORD: ""
+    MYSQL_APP_PASSWORD: ""
     MEETING_DATABASE_URL: ""
     MEETING_DB_HOST: mysql
     MEETING_DB_PORT: "3306"

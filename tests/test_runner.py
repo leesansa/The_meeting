@@ -133,3 +133,19 @@ def test_disabled_channels_are_not_collected(sessions, one_disabled_channel):
     fake = FakeCollector({})
     assert run_collection(sessions, fake, now=NOW, **KW) == []
     assert fake.calls == {}
+
+
+def test_collection_releases_connection_during_api_calls(sessions, two_enabled_channels):
+    pool = sessions.kw["bind"].pool
+
+    class Watching(FakeCollector):
+        def collect(self, *args):
+            assert pool.checkedout() == 0
+            return super().collect(*args)
+
+        def user_profile(self, external_id):
+            assert pool.checkedout() == 0
+            return super().user_profile(external_id)
+
+    fake = Watching({"C1": result_with(["C1:1"]), "C2": result_with([])})
+    assert all(r.error is None for r in run_collection(sessions, fake, now=NOW, **KW))

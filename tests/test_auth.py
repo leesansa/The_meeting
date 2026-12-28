@@ -37,7 +37,7 @@ def test_page_permissions():
 
 
 def test_dev_login_ignored_in_prod():
-    s = Settings(database_url="x", env="prod", dev_login_email="dev@x.com")
+    s = Settings(_env_file=None, database_url="x", env="prod", dev_login_email="dev@x.com")
     assert login_email("Real@X.com", s) == "real@x.com"
     assert login_email(None, s) is None
     assert login_email(None, s.model_copy(update={"env": "dev"})) == "dev@x.com"

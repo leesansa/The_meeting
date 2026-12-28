@@ -1,6 +1,7 @@
 import { useEffect, useState } from "react";
 import { api, FORBIDDEN, ROLE_LABELS, useLoad, type Person, type Role } from "../api";
-import { ChangeNotices, LoadState } from "./notices";
+import { LoadState } from "../LoadState";
+import { ChangeNotices } from "./notices";
 import { useChange } from "./useChange";
 
 const ROLES = Object.keys(ROLE_LABELS) as Role[];
@@ -34,7 +35,7 @@ export default function RolesTab({ active }: { active: boolean }) {
       {!wanted && <p className="muted">권한이 있는 사람만 보입니다. 새로 권한을 주려면 이름이나 이메일로 찾으세요.</p>}
       <LoadState of={shown} what="권한 목록을" />
       {wanted && shown.data?.length === 0 && (
-        <p>찾는 사람이 없습니다. 한 번 이상 로그인했거나 Slack에서 수집된 사람만 나옵니다.</p>
+        <p>찾는 사람이 없습니다. 이메일이 사용자 목록에 등록되어 있는지 확인하세요.</p>
       )}
       {!!shown.data?.length && (
         <div className="table-wrap">

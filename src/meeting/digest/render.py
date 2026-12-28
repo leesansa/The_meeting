@@ -83,6 +83,8 @@ def _sections(d: Digest, links: dict[str, str]) -> list:
         out.append(("h2", "4. 담당자별 할 일"))
         todos = sorted(((t, s) for s in ordered for t in s.todos), key=lambda p: p[0].owner)
         out.append(("todos", todos))
+    elif d.failed_threads:
+        out.append(("para", [("모든 스레드의 요약에 실패했습니다.", None)]))
     else:
         out.append(("para", [(EMPTY_WEEK, None)]))
     out.append(("h2", "5. 채널별 활동 요약"))

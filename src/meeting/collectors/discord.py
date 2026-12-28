@@ -40,10 +40,6 @@ def snowflake_from_dt(dt: datetime) -> int:
     return (int(dt.timestamp() * 1000) - DISCORD_EPOCH_MS) << 22
 
 
-def dt_from_iso(s: str) -> datetime:
-    return datetime.fromisoformat(s.replace("Z", "+00:00"))
-
-
 class DiscordAPI:
     def __init__(self, http: httpx.Client, sleep=time.sleep, max_retries: int = 5):
         self._http = http
@@ -109,6 +105,8 @@ class DiscordCollector:
         return cls(DiscordAPI(http), s.discord_guild_id, s.discord_member_role_id_list)
 
     def _public(self, channel: dict) -> bool:
+        if channel.get("guild_id") != self._guild:
+            return False
         if self._roles is None:  # 역할 목록은 수집기 하나에서 한 번만 받는다
             self._roles = {r["id"]: int(r.get("permissions") or 0)
                            for r in self._api.get(f"/guilds/{self._guild}/roles")}
@@ -163,8 +161,8 @@ class DiscordCollector:
             author_external_id=raw["author"]["id"], thread_key=thread_key, kind=kind,
             body=self._body(raw),
             permalink=f"https://discord.com/channels/{self._guild}/{location_id}/{raw['id']}",
-            raw=raw, created_at=dt_from_iso(raw["timestamp"]),
-            edited_at=dt_from_iso(edited) if edited else None,
+            raw=raw, created_at=datetime.fromisoformat(raw["timestamp"]),
+            edited_at=datetime.fromisoformat(edited) if edited else None,
         )
 
     def _check_intent(self) -> None:
@@ -204,7 +202,7 @@ class DiscordCollector:
             new = 0
             for t in threads:
                 stamp = (t.get("thread_metadata") or {}).get("archive_timestamp")
-                if stamp and dt_from_iso(stamp) < oldest:
+                if stamp and datetime.fromisoformat(stamp) < oldest:
                     return
                 if t["id"] in seen:
                     continue
@@ -213,7 +211,7 @@ class DiscordCollector:
                 yield t
             if not resp.get("has_more") or not threads:
                 return
-            last = dt_from_iso(threads[-1]["thread_metadata"]["archive_timestamp"])
+            last = datetime.fromisoformat(threads[-1]["thread_metadata"]["archive_timestamp"])
             if new and last != inclusive_at:
                 inclusive_at = last
                 before = (last + timedelta(milliseconds=1)).isoformat()
@@ -227,10 +225,9 @@ class DiscordCollector:
         ids: list[str] = []
         for t in [*(t for t in self._active_threads() if t.get("parent_id") == channel_id),
                   *self._archived_threads(channel_id, oldest)]:
-            if t.get("type") in PUBLIC_THREADS and t["id"] not in ids:
+            if t.get("type") in PUBLIC_THREADS:
                 ids.append(t["id"])
-        ids += [t for t in follow if t not in ids]
-        return ids
+        return list(dict.fromkeys([*ids, *follow]))
 
     def collect(self, channel_external_id: str, oldest: datetime,
                 follow_threads: Sequence[str]) -> CollectResult:

@@ -1,5 +1,6 @@
 import { api, PLATFORM_LABELS, useLoad, type Candidate, type Person } from "../api";
-import { ChangeNotices, LoadState } from "./notices";
+import { LoadState } from "../LoadState";
+import { ChangeNotices } from "./notices";
 import { useChange } from "./useChange";
 
 export default function IdentitiesTab({ active }: { active: boolean }) {

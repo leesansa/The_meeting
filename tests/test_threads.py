@@ -1,6 +1,15 @@
+from dataclasses import replace
 from datetime import UTC, datetime
+from unittest.mock import patch
 
+import pytest
+from sqlalchemy import select
+
+from meeting.channels import sync_channels
+from meeting.db.tables import channels
 from meeting.digest.threads import Thread, ThreadMessage, chunk_thread, load_threads, thread_text
+from meeting.domain import ChannelInfo, UserProfile
+from meeting.identity import ensure_identity
 from meeting.messages import KST, upsert_messages
 from tests.digest_helpers import (WEEK_END_UTC, WEEK_START_UTC, kim, mark_deleted, msg, seed_week,
                                   setup_channel)
@@ -15,6 +24,24 @@ def test_groups_by_thread_and_orders_by_time(session):
     assert threads[0].messages[0].ref.startswith("m")
     assert threads[0].messages[0].author == "김민수"
     assert threads[0].channel_name == "dev"
+
+
+@pytest.mark.parametrize("platform", ["slack", "notion"])
+def test_no_parent_query_for_complete_threads_or_notion(session, platform):
+    if platform == "slack":
+        seed_week(session)
+    else:
+        sync_channels(session, "notion", [ChannelInfo("C1", "wiki")])
+        cid = session.scalar(select(channels.c.id))
+        uid = ensure_identity(session, "notion", UserProfile("U", "김", None))
+        upsert_messages(session, cid, [
+            (replace(msg(kind, kind, NOW_KST, kind, "P1"), platform="notion"), uid)
+            for kind in ("page_edit", "comment")
+        ])
+    with patch.object(session, "execute", wraps=session.execute) as execute:
+        threads = load_threads(session, WEEK_START_UTC, WEEK_END_UTC)
+    assert sum(len(t.messages) for t in threads) == (4 if platform == "slack" else 2)
+    assert execute.call_count == 1
 
 
 def test_parent_outside_week_is_included_for_context(session):

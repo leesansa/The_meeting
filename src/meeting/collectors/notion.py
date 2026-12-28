@@ -32,10 +32,6 @@ def _title(obj: dict) -> str:
     return "(제목 없음)"
 
 
-def _dt(s: str) -> datetime:
-    return datetime.fromisoformat(s.replace("Z", "+00:00"))
-
-
 def _comment_body(c: dict) -> str:
     text = _plain(c.get("rich_text"))
     n = len(c.get("attachments") or [])
@@ -45,7 +41,7 @@ def _comment_body(c: dict) -> str:
 
 def _edited_at(c: dict) -> datetime | None:
     edited = c.get("last_edited_time")
-    return _dt(edited) if edited and edited != c["created_time"] else None
+    return datetime.fromisoformat(edited) if edited and edited != c["created_time"] else None
 
 
 def _trashed(obj: dict) -> bool:
@@ -201,7 +197,7 @@ class NotionCollector:
             try:
                 u = self._call(self._client.users.retrieve, user_id=external_id)
             except APIResponseError as e:
-                if str(e.code) == "restricted_resource":
+                if e.code == "restricted_resource":
                     raise RuntimeError("Notion 수집용 연동에 '사용자 정보 읽기' 기능이 꺼져 있습니다 "
                                        "(docs/setup.md 13절).") from e
                 if not is_not_found(e):
@@ -220,7 +216,7 @@ class NotionCollector:
     # --- 최근 수정 페이지 (검색 결과는 채널끼리 함께 쓴다) ---
     def _recent_pages(self, oldest: datetime) -> list[dict]:
         while not self._recent_done and (
-                not self._recent or _dt(self._recent[-1]["last_edited_time"]) >= oldest):
+                not self._recent or datetime.fromisoformat(self._recent[-1]["last_edited_time"]) >= oldest):
             kw = {"filter": {"property": "object", "value": "page"},
                   "sort": {"timestamp": "last_edited_time", "direction": "descending"}, "page_size": PAGE}
             if self._recent_cursor:
@@ -230,7 +226,7 @@ class NotionCollector:
             self._recent_cursor = resp.get("next_cursor")
             # 커서 없이 has_more만 참인 응답이 와도 처음부터 다시 받지 않는다
             self._recent_done = not resp.get("has_more") or not self._recent_cursor
-        return [p for p in self._recent if _dt(p["last_edited_time"]) >= oldest]
+        return [p for p in self._recent if datetime.fromisoformat(p["last_edited_time"]) >= oldest]
 
     def channel_of(self, page_id: str) -> str | None:
         root = self._root(("page", norm_id(page_id)))
@@ -244,13 +240,13 @@ class NotionCollector:
         if edited != created:
             events.append((f"edited:{edited}", edited, page["last_edited_by"]["id"], "[수정] "))
         for suffix, stamp, author, prefix in events:
-            if _dt(stamp) < oldest or self._is_bot(author):
+            if datetime.fromisoformat(stamp) < oldest or self._is_bot(author):
                 continue
             out.append(Message(
                 platform="notion", source_id=f"{page['id']}:{suffix}", channel_external_id=channel_id,
                 author_external_id=author, thread_key=page["id"], kind="page_edit", body=prefix + title,
                 permalink=page["url"], raw={"page_id": page["id"], "title": title},
-                created_at=_dt(stamp), edited_at=None))
+                created_at=datetime.fromisoformat(stamp), edited_at=None))
         return out
 
     def _comments(self, channel_id: str, page: dict, oldest: datetime) -> list[Message]:
@@ -262,15 +258,15 @@ class NotionCollector:
             try:
                 resp = self._call(self._client.comments.list, **kw)
             except APIResponseError as e:
-                if str(e.code) == "object_not_found":
+                if e.code == "object_not_found":
                     return out  # 검색 뒤에 휴지통으로 갔거나 공유가 풀린 페이지: 이 페이지만 건너뛴다
-                if str(e.code) == "restricted_resource":
+                if e.code == "restricted_resource":
                     raise RuntimeError("Notion 수집용 연동에 '댓글 읽기' 기능이 꺼져 있습니다 "
                                        "(docs/setup.md 13절).") from e
                 raise
             for c in resp.get("results", []):
                 author = c["created_by"]["id"]
-                touched = _edited_at(c) or _dt(c["created_time"])  # 최근에 고친 옛 댓글도 반영한다
+                touched = _edited_at(c) or datetime.fromisoformat(c["created_time"])  # 최근에 고친 옛 댓글도 반영한다
                 if touched < oldest or self._is_bot(author):
                     continue
                 out.append(Message(
@@ -278,7 +274,7 @@ class NotionCollector:
                     author_external_id=author, thread_key=page["id"], kind="comment",
                     body=_comment_body(c),
                     permalink=f"{page['url']}?d={norm_id(c['discussion_id'])}",
-                    raw=c, created_at=_dt(c["created_time"]), edited_at=_edited_at(c)))
+                    raw=c, created_at=datetime.fromisoformat(c["created_time"]), edited_at=_edited_at(c)))
             if not resp.get("has_more"):
                 return out
             cursor = resp.get("next_cursor")

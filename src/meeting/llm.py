@@ -61,7 +61,8 @@ class OpenAICompatibleClient:
         self.model = model
         if client is None:
             import openai
-            client = openai.OpenAI(base_url=base_url, api_key=api_key, timeout=timeout_s, max_retries=1)
+            client = openai.OpenAI(base_url=base_url, api_key=api_key, timeout=timeout_s, max_retries=1,
+                                   http_client=openai.DefaultHttpxClient(follow_redirects=False))
         self._client = client
 
     @classmethod
@@ -80,6 +81,10 @@ class OpenAICompatibleClient:
             self._client.models.list()
         except (openai.APIConnectionError, openai.APITimeoutError, openai.InternalServerError) as e:
             raise self._unavailable(e) from e
+        except openai.APIStatusError as e:
+            if 300 <= e.status_code < 400:
+                raise self._unavailable(e) from e
+            raise
 
     def complete(self, system: str, user: str) -> str:
         import openai
@@ -92,4 +97,8 @@ class OpenAICompatibleClient:
             raise self._unavailable(e) from e
         except (openai.BadRequestError, openai.UnprocessableEntityError) as e:
             raise LLMRequestError(str(e)) from e
+        except openai.APIStatusError as e:
+            if 300 <= e.status_code < 400:
+                raise self._unavailable(e) from e
+            raise
         return resp.choices[0].message.content or ""

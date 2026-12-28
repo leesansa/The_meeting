@@ -30,7 +30,7 @@ class Thread:
 
 def _base_query():
     return select_live_messages(
-        messages.c.id, messages.c.channel_id, messages.c.thread_key, messages.c.created_at,
+        messages.c.id, messages.c.kind, messages.c.channel_id, messages.c.thread_key, messages.c.created_at,
         messages.c.body, messages.c.permalink, messages.c.platform, channels.c.name,
         AUTHOR_NAME.label("author"))
 
@@ -40,13 +40,13 @@ def load_threads(session: Session, start_utc: datetime, end_utc: datetime) -> li
         messages.c.created_at >= to_utc_naive(start_utc),
         messages.c.created_at < to_utc_naive(end_utc),
     )))
-    keys = {(r.channel_id, r.thread_key) for r in rows if r.thread_key}
-    seen_ids = {r.id for r in rows}
+    keys = {(r.channel_id, r.thread_key) for r in rows if r.kind == "reply" and r.thread_key}
+    keys -= {(r.channel_id, r.thread_key) for r in rows if r.kind == "message"}
     if keys:
         # 기간 밖에 있는 부모 메시지를 맥락으로 함께 넣는다
         parent_cond = tuple_(messages.c.channel_id, messages.c.thread_key).in_(keys)
         parents = session.execute(_base_query().where(messages.c.kind == "message", parent_cond))
-        rows += [p for p in parents if p.id not in seen_ids]
+        rows.extend(parents)
 
     groups: dict[str, list] = {}
     for r in rows:

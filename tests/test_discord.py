@@ -2,7 +2,7 @@ from datetime import UTC, datetime
 
 import pytest
 
-from meeting.collectors.discord import DiscordAPI, DiscordCollector, snowflake_from_dt
+from meeting.collectors.discord import ChannelNotPublic, DiscordAPI, DiscordCollector, snowflake_from_dt
 from meeting.config import Settings
 from tests.discord_fake import VIEW_CHANNEL, FakeDiscord
 
@@ -328,3 +328,11 @@ def test_member_role_ids_setting():
     from meeting.config import Settings
     s = Settings(database_url="x", discord_member_role_ids=" 1, 2 ,", _env_file=None)
     assert s.discord_member_role_id_list == ("1", "2")
+
+
+def test_other_guild_channel_is_rejected():
+    fake = FakeDiscord()
+    fake.add_channel("10", "general")
+    fake.channels["10"]["guild_id"] = "G2"
+    with pytest.raises(ChannelNotPublic):
+        collector(fake).collect("10", OLDEST, [])

@@ -1,4 +1,5 @@
 """2단계 테스트 공통: 한 주치 메시지 넣기."""
+import json
 from datetime import UTC, datetime
 
 from sqlalchemy import select, update
@@ -13,6 +14,11 @@ from meeting.messages import upsert_messages
 WEEK_START_UTC = datetime(2026, 12, 13, 15, 0, tzinfo=UTC)
 WEEK_END_UTC = datetime(2026, 12, 20, 15, 0, tzinfo=UTC)
 NOW = datetime(2026, 12, 18, 7, 0, tzinfo=UTC)  # 금 16:00 KST
+
+
+def good(text, ref):
+    return json.dumps({"summary": {"text": text, "refs": [ref]}, "decisions": [],
+                       "open_issues": [], "todos": []}, ensure_ascii=False)
 
 
 def msg(sid, body, at, kind="message", thread_key=None, channel="C1"):
@@ -45,7 +51,6 @@ def seed_week(session):
         (msg("S1", "디자인 시안 검토 부탁드려요", d(16, 1)), l),
     ])
     session.commit()
-    return cid
 
 
 def mark_deleted(session, source_id):

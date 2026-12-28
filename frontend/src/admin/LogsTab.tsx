@@ -1,7 +1,7 @@
 import { api, PLATFORM_LABELS, ROLE_LABELS, useLoad, type AccessLog, type Platform, type Role } from "../api";
+import { LoadState } from "../LoadState";
 import type { SearchOptions } from "../search/Filters";
 import { dateTime } from "../search/text";
-import { LoadState } from "./notices";
 
 const ACTIONS: Record<string, string> = {
   search: "발언 조회", export_csv: "CSV 받기", view_digests: "주간 자료 보기", set_role: "권한 변경", link_identity: "계정 연결 변경",

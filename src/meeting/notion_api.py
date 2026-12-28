@@ -16,7 +16,7 @@ MAX_RETRY_AFTER_S = 60
 
 
 def is_not_found(e: Exception) -> bool:
-    return isinstance(e, APIResponseError) and str(e.code) in {"object_not_found", "restricted_resource"}
+    return isinstance(e, APIResponseError) and e.code in {"object_not_found", "restricted_resource"}
 
 
 def make_client(token: str):
@@ -26,14 +26,14 @@ def make_client(token: str):
 
 def _retryable(e: Exception) -> bool:
     if isinstance(e, APIResponseError):
-        return str(e.code) in RETRY_CODES or (e.status or 0) >= 500
+        return e.code in RETRY_CODES or (e.status or 0) >= 500
     if isinstance(e, UnknownHTTPResponseError):
         return (e.status or 0) >= 500
     return isinstance(e, (RequestTimeoutError, httpx.TransportError))
 
 
 def _rate_limited(e: Exception) -> bool:
-    return isinstance(e, APIResponseError) and (e.status == 429 or str(e.code) == "rate_limited")
+    return isinstance(e, APIResponseError) and (e.status == 429 or e.code == "rate_limited")
 
 
 def _wait_for(e: Exception, attempt: int) -> float:

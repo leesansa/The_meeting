@@ -218,54 +218,83 @@ sudo docker compose up -d
 
 ### 기존 운영 서버의 조회 화면 전환
 
-DB 마이그레이션은 없습니다. 전환 후 모든 사용자가 다시 로그인해야 합니다.
+Streamlit 화면을 쓰던 서버를 React 화면으로 바꿀 때 한 번만 합니다. DB 마이그레이션은 없습니다. 전환 후 모든 사용자가 다시 로그인해야 합니다. **모두 VM 안(`...@meeting-vm`)에서 실행하고, 실패하면 다음 단계로 넘어가지 마세요.**
 
-1. 저장소 폴더에서 현재 운영 커밋을 확인하고 출력된 전체 해시를 별도로 기록합니다.
+1. 백업하고, 지금 버전에 `before-react`라는 표시를 남깁니다. 되돌릴 때 씁니다.
 
    ```bash
-   cd /opt/the-meeting
-   sudo git rev-parse HEAD
+   cd /opt/the-meeting && sudo systemctl start meeting-backup.service && sudo git tag before-react && sudo git log -1 --oneline before-react && sudo ls -l backups | tail -1
    ```
 
-2. 기존 `.streamlit/secrets.toml`의 값을 아래 표대로 `.env`에 옮깁니다. 값에 `$`나 `#`가 있으면 작은따옴표로 감쌉니다.
+   `tag 'before-react' already exists`가 나오면 이미 남긴 것이니 그대로 2번으로 갑니다.
+
+2. 기존 로그인 설정을 `.env`로 옮깁니다. 아래를 통째로 붙여넣습니다. 비밀값은 화면에 나오지 않고, 여러 번 실행해도 됩니다.
+
+   ```bash
+   sudo python3 - <<'EOF'
+   import re, secrets, tomllib
+   auth = tomllib.load(open(".streamlit/secrets.toml", "rb"))["auth"]
+   cookie = auth["cookie_secret"]
+   new = {
+       "MEETING_SLACK_CLIENT_ID": auth["slack"]["client_id"],
+       "MEETING_SLACK_CLIENT_SECRET": auth["slack"]["client_secret"],
+       "MEETING_SESSION_SECRET": cookie if len(cookie) >= 32 else secrets.token_hex(32),
+       "MEETING_PUBLIC_URL": auth["redirect_uri"].removesuffix("/oauth2callback"),
+   }
+   if any("'" in v for v in new.values()):
+       raise SystemExit("값에 작은따옴표가 있어 옮기지 않았습니다. .env에 직접 넣으세요")
+   lines = open(".env", encoding="utf-8").read().splitlines()
+   lines = [l for l in lines if l.split("=")[0].strip() not in new]
+   lines += [f"{k}='{v}'" for k, v in new.items()]
+   open(".env", "w", encoding="utf-8").write("\n".join(lines) + "\n")
+   ok = re.fullmatch(r"\d+\.\d+", new["MEETING_SLACK_CLIENT_ID"])
+   print("옮겼습니다:", new["MEETING_PUBLIC_URL"], "" if ok else "/ Client ID가 숫자.숫자 모양이 아닙니다. 확인하세요")
+   EOF
+   ```
 
    | 기존 값 | 새 설정 |
    |---|---|
    | `auth.slack.client_id` | `MEETING_SLACK_CLIENT_ID` |
    | `auth.slack.client_secret` | `MEETING_SLACK_CLIENT_SECRET` |
-   | `auth.cookie_secret` | `MEETING_SESSION_SECRET` (32자 이상) |
-   | `redirect_uri`에서 `/oauth2callback`을 뺀 주소 | `MEETING_PUBLIC_URL` |
+   | `auth.cookie_secret` | `MEETING_SESSION_SECRET` (32자보다 짧으면 새로 만듭니다) |
+   | `auth.redirect_uri`에서 `/oauth2callback`을 뺀 주소 | `MEETING_PUBLIC_URL` |
 
-3. 운영 브랜치에 React 전환 코드가 반영된 뒤 새 코드를 받습니다. Dockerfile에 화면 빌드 단계가 있고 Compose가 Uvicorn을 실행하는지 확인합니다. 어느 명령이든 실패하면 다음 단계로 넘어가지 마세요.
-
-   ```bash
-   sudo git pull
-   grep 'FROM node:24-slim' Dockerfile
-   grep 'uvicorn' compose.prod.yml
-   ```
-
-4. 이미지를 빌드하고 조회 서버만 재시작합니다.
+3. 새 코드를 받습니다. **이번에는 `git pull`을 쓰지 않습니다.** 2026-12-24에 `main`의 커밋 기록을 새로 써서, 그 전에 받은 서버에서는 `divergent branches`나 `unrelated histories` 오류로 실패합니다. `.env`, `.streamlit/secrets.toml`, `backups`는 그대로 남습니다.
 
    ```bash
-   sudo docker compose build webapp
-   sudo docker compose up -d --no-deps --force-recreate --wait webapp
-   curl -fsS http://127.0.0.1:8501/api/health
+   sudo git fetch origin && sudo git switch -C main origin/main && grep 'FROM node:24-slim' Dockerfile && grep 'uvicorn' compose.prod.yml
    ```
 
-5. 상태 확인 결과가 `{"ok":true}`인지 확인합니다. 회사에서 HTTPS 주소를 열고 페이지 소스에 `<div id="root"></div>`와 `/assets/` 스크립트가 있는지 확인합니다. 관리자 계정으로 Slack에 다시 로그인하고 React 화면에서 발언 조회, 주간 자료, 관리가 모두 열리는지 확인합니다.
-6. 모든 확인이 끝난 뒤에만 기존 `.streamlit/secrets.toml`을 삭제합니다. 복구할 때 이전 화면이 이 파일을 읽습니다.
+   마지막에 `FROM node...`와 `uvicorn...` 두 줄이 보여야 합니다. `local changes ... would be overwritten`이 나오면 서버에서 직접 고친 파일이 있는 것입니다. `sudo git status --short`로 어떤 파일인지 확인하고, 필요한 내용을 따로 적어 두세요.
+
+4. 이미지를 만들고 **조회 화면만** 먼저 바꿉니다. 몇 분 걸립니다.
+
+   ```bash
+   sudo docker compose build webapp && sudo docker compose up -d --no-deps --force-recreate --wait webapp && curl -fsS http://127.0.0.1:8501/api/health
+   ```
+
+   `{"ok":true}`가 나와야 합니다. 나오지 않으면 `sudo docker compose logs --tail 30 webapp`을 봅니다. 빠진 설정의 이름이 나옵니다.
+
+5. 회사에서 HTTPS 주소를 열고 관리자 계정으로 Slack에 다시 로그인합니다. 발언 조회, 주간 자료, 관리가 모두 열리는지 확인합니다. 이전 화면이 보이면 새로고침합니다.
+6. **스케줄러도 새 버전으로 바꿉니다.** 하지 않으면 매일 수집이 이전 코드로 계속 돕니다. 수집이 도는 03:00 무렵은 피하세요.
+
+   ```bash
+   sudo docker compose up -d && sudo docker compose exec scheduler python -m meeting daily
+   ```
+
+   `ok:`로 시작하면 정상입니다. `warning:`이면 뒤에 이유가 나옵니다.
+
+7. 며칠 써 보고 문제가 없으면 `.streamlit/secrets.toml`을 삭제합니다. 되돌릴 때 이전 화면이 이 파일을 읽으므로 그 전에는 지우지 마세요. 다음부터는 10절의 **새 버전 올리기**대로 `git pull`을 쓰면 됩니다.
 
 **문제가 생기면 복구하기**
 
-같은 폴더에서 아래 따옴표 안을 1번에 기록한 전체 해시로 바꿔 실행합니다. 이전 버전은 모르는 설정을 무시하므로 `.env`에 추가한 네 값을 그대로 두어도 됩니다.
+1번에서 표시한 버전으로 돌아갑니다. 이전 버전은 모르는 설정을 무시하므로 `.env`에 추가한 네 값은 그대로 둡니다. 화면과 스케줄러가 같은 이미지를 쓰므로 함께 되돌립니다.
 
 ```bash
-sudo git switch --detach '기록한 운영 커밋 해시'
-sudo docker compose build webapp
-sudo docker compose up -d --no-deps --force-recreate webapp
+sudo git switch --detach before-react && sudo docker compose build webapp && sudo docker compose up -d --force-recreate webapp scheduler
 ```
 
-HTTPS 주소에서 이전 화면이 열리는지 확인하고 Slack으로 로그인해 조회와 관리 기능을 확인합니다. 복구 후에는 특정 커밋에 머물러 있으므로 다음 배포 전에 운영 브랜치로 돌아갑니다.
+HTTPS 주소에서 이전 화면이 열리는지 확인하고 Slack으로 로그인해 조회와 관리 기능을 확인합니다. 다시 전환할 때는 3번부터 합니다.
 
 ## 8. 사내 LLM 연결 (WireGuard)
 
@@ -477,6 +506,8 @@ free -h && sudo docker stats --no-stream
 `available`이 300MB 아래로 자주 내려가거나 컨테이너가 자꾸 다시 시작하면, VM을 **중지 → 수정 → 머신 유형**에서 `e2-standard-2`(8GB)로 올리고 다시 시작합니다. 요금이 올라갑니다. 4GB로 충분한지는 **확인 필요**입니다.
 
 **새 버전 올리기** (먼저 백업하고, 실패하면 거기서 멈춥니다)
+
+Streamlit 화면을 쓰던 서버라면 7절의 **기존 운영 서버의 조회 화면 전환**을 먼저 하세요. 이 명령은 `git pull`에서 멈춥니다.
 
 ```bash
 sudo systemctl start meeting-backup.service && sudo git pull && sudo docker compose build && sudo docker compose --profile tools run --rm migrate && sudo docker compose up -d

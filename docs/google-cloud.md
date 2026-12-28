@@ -9,7 +9,7 @@
 사내 GPU 서버(vLLM) ──WireGuard──▶  scheduler(요약)   └─◀ backup(매일 02:30)
 ```
 
-> 2026-12-23에 이전 화면으로 실제 VM에 설치해 HTTPS, Slack 로그인, 수집, 한국어 검색(MySQL 8.4), Slack 알림이 되는 것을 확인했습니다. 새 화면의 운영 로그인, 스냅샷, 복구 연습, WireGuard와 사내 LLM 연결은 아직 해 보지 않았고, 확인하지 못한 내용은 **확인 필요**로 표시했습니다. 콘솔 메뉴 이름은 조금 다를 수 있습니다. 표에 없는 항목은 기본값 그대로 두세요.
+> 2026-12-23에 이전 화면으로 실제 VM에 설치해 HTTPS, Slack 로그인, 수집, 한국어 검색(MySQL 8.4), Slack 알림이 되는 것을 확인했습니다. 2026-12-28에는 React 화면으로 전환해 Slack 로그인, 관리 화면, 수집, VM 재시작 뒤 자동 실행을 확인하고 스냅샷 일정을 연결했습니다. 이전 화면으로 되돌리기, 백업 복구 연습, WireGuard와 사내 LLM 연결은 아직 해 보지 않았고, 확인하지 못한 내용은 **확인 필요**로 표시했습니다. 콘솔 메뉴 이름은 조금 다를 수 있습니다. 표에 없는 항목은 기본값 그대로 두세요.
 
 **명령을 실행하는 곳이 두 군데입니다.** 줄 맨 앞을 보고 구분하세요. 둘을 헷갈리면 VM이 아니라 Cloud Shell에 설치하게 됩니다.
 
@@ -288,7 +288,7 @@ Streamlit 화면을 쓰던 서버를 React 화면으로 바꿀 때 한 번만 �
 
 **문제가 생기면 복구하기**
 
-1번에서 표시한 버전으로 돌아갑니다. 이전 버전은 모르는 설정을 무시하므로 `.env`에 추가한 네 값은 그대로 둡니다. 화면과 스케줄러가 같은 이미지를 쓰므로 함께 되돌립니다.
+1번에서 표시한 버전으로 돌아갑니다. 이전 버전은 모르는 설정을 무시하므로 `.env`에 추가한 네 값은 그대로 둡니다. 단, `MEETING_SCHEDULE_DIGEST_CRON=`을 비워 두었다면 먼저 `0 16 * * fri`로 바꿉니다. PR #7 이전 버전은 빈 값을 받지 않아 시작하지 못합니다. 화면과 스케줄러가 같은 이미지를 쓰므로 함께 되돌립니다.
 
 ```bash
 sudo git switch --detach before-react && sudo docker compose build webapp && sudo docker compose up -d --force-recreate webapp scheduler
@@ -421,6 +421,12 @@ rm ~/meeting-export.sql.gz
 
 2. **Compute Engine → 디스크 → meeting-vm → 수정**에서 **스냅샷 일정**을 `meeting-daily`로 고르고 저장합니다.
 3. 다음 날 **스냅샷** 목록에 하나가 생겼는지 확인합니다.
+
+1번과 2번은 Cloud Shell에서 아래 명령으로 대신할 수 있습니다(`19:00`은 UTC, 한국 시간 04:00).
+
+```bash
+gcloud compute resource-policies create snapshot-schedule meeting-daily --project=<프로젝트 ID> --region=asia-northeast3 --daily-schedule --start-time=19:00 --max-retention-days=14 --on-source-disk-delete=keep-auto-snapshots --storage-location=asia-northeast3 && gcloud compute disks add-resource-policies meeting-vm --project=<프로젝트 ID> --zone=<VM 영역> --resource-policies=meeting-daily
+```
 
 소스 디스크를 지우면 남은 스냅샷이 자동으로 지워지지 않을 수 있습니다(**확인 필요**). 그만 쓸 때는 직접 지우세요.
 

@@ -151,7 +151,7 @@ export const api = {
   },
 };
 
-interface Loaded<T> {
+export interface Loaded<T> {
   data?: T;
   error?: ApiError;
   loading: boolean;

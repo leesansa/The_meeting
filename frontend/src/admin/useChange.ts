@@ -1,7 +1,6 @@
 import { useState } from "react";
-import type { ApiError, useLoad } from "../api";
+import type { ApiError, Loaded } from "../api";
 
-export type Loaded<T> = ReturnType<typeof useLoad<T>>;
 export interface Notice {
   key: Key;
   kind: "info" | "warn" | "error";

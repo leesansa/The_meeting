@@ -22,7 +22,7 @@ export function Account({ me, onLogout }: Props) {
 
   return (
     <div className="account">
-      <span className="account-email">{me.email}</span>
+      <span>{me.email}</span>
       <span className="muted">{ROLE_LABELS[me.role]}</span>
       {me.can_logout && <button className="btn-text" onClick={logout} disabled={busy}>로그아웃</button>}
       {error && <p className="notice notice-error" role="alert">{error}</p>}

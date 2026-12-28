@@ -192,18 +192,6 @@ test("저장 중 중복 클릭", async () => {
   expect(box).toBeChecked();
 });
 
-test("변경 뒤 다시 읽지 못하면 읽을 때까지 잠금", async () => {
-  open("channels", {
-    [CHANNELS]: [channels(channel()), fail(500), channels(channel({ enabled: true }))],
-    [`${CHANNELS}/1`]: [done],
-  });
-  await userEvent.click(await screen.findByRole("checkbox"));
-  const retry = await screen.findByRole("button", { name: "다시 시도" });
-  expect(screen.getByRole("checkbox")).toBeDisabled();
-  await userEvent.click(retry);
-  expect(await screen.findByRole("checkbox", { checked: true })).toBeEnabled();
-});
-
 test("채널 저장 중과 다시 읽는 중에 탭을 옮겼다 돌아와도 잠금", async () => {
   const save = later();
   const reread = later();
@@ -228,6 +216,7 @@ test("채널을 다시 읽지 못했을 때 탭을 옮겼다 돌아와도 잠금
   });
   await userEvent.click(await screen.findByRole("checkbox"));
   await screen.findByRole("button", { name: "다시 시도" });
+  expect(screen.getByRole("checkbox")).toBeDisabled();
   await go("권한");
   await go("수집 채널");
   expect(screen.getByRole("checkbox")).toBeDisabled();
@@ -382,7 +371,7 @@ test("권한 찾기는 입력이 멈춘 뒤 요청하고 이전 응답을 버림
   await wait(0);
   const input = screen.getByRole("textbox", { name: "이름 또는 이메일로 찾기" });
   const type = (value: string) => fireEvent.change(input, { target: { value } });
-  const none = "찾는 사람이 없습니다. 한 번 이상 로그인했거나 Slack에서 수집된 사람만 나옵니다.";
+  const none = "찾는 사람이 없습니다. 이메일이 사용자 목록에 등록되어 있는지 확인하세요.";
 
   type("이");
   await wait(200);

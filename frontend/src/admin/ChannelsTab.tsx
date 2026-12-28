@@ -1,7 +1,8 @@
-import { api, PLATFORM_LABELS, type Channel, type Platform } from "../api";
+import { api, PLATFORM_LABELS, type Channel, type Loaded, type Platform } from "../api";
+import { LoadState } from "../LoadState";
 import { dateTime } from "../search/text";
-import { ChangeNotices, LoadState } from "./notices";
-import { useChange, type Loaded } from "./useChange";
+import { ChangeNotices } from "./notices";
+import { useChange } from "./useChange";
 
 interface Props {
   channels: Loaded<{ platforms: Platform[]; channels: Channel[] }>;

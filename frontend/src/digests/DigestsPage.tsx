@@ -3,6 +3,7 @@ import { flushSync } from "react-dom";
 import ReactMarkdown, { type Components } from "react-markdown";
 import remarkGfm from "remark-gfm";
 import { api, useLoad, type Digest } from "../api";
+import { LoadState } from "../LoadState";
 import { dateTime } from "../search/text";
 
 const components: Components = {
@@ -24,7 +25,8 @@ function weekLabel(weekStart: string): string {
 }
 
 export default function DigestsPage() {
-  const { data: digests, error, loading, reload } = useLoad(() => api.get<Digest[]>("/api/digests"), []);
+  const load = useLoad(() => api.get<Digest[]>("/api/digests"), []);
+  const digests = load.data;
   const [selectedId, setSelectedId] = useState<number>();
   const article = useRef<HTMLElement>(null);
   const shown = digests?.find((d) => d.id === selectedId) ?? digests?.[0];
@@ -40,13 +42,7 @@ export default function DigestsPage() {
   return (
     <>
       <h1>주간 자료</h1>
-      {error && (
-        <div className="notice notice-error" role="alert">
-          <p>주간 자료를 불러오지 못했습니다. {error.message}</p>
-          <button className="btn-text" onClick={reload} disabled={loading}>다시 시도</button>
-        </div>
-      )}
-      {!digests && !error && <p className="muted" role="status">불러오는 중입니다.</p>}
+      <LoadState of={load} what="주간 자료를" />
       {digests && !shown && <p>아직 만들어진 주간 자료가 없습니다.</p>}
       {digests && shown && (
         <div className="digests">

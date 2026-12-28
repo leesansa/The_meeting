@@ -1,7 +1,6 @@
-import type { JobRun } from "../api";
+import type { JobRun, Loaded } from "../api";
+import { LoadState } from "../LoadState";
 import { dateTime } from "../search/text";
-import { LoadState } from "./notices";
-import type { Loaded } from "./useChange";
 
 const JOBS: Record<string, string> = { daily: "매일 수집", digest: "주간 자료" };
 const STATUSES: Record<JobRun["status"], string> = {

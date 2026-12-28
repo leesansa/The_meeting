@@ -68,7 +68,7 @@ test("조회자에게 관리 메뉴가 없음", async () => {
 test("관리자는 /admin에서 채널 탭으로 이동", async () => {
   open("/admin", [admin]);
   await heading("관리");
-  expect(screen.getByTestId("path")).toHaveTextContent("/admin/channels");
+  await waitFor(() => expect(screen.getByTestId("path")).toHaveTextContent("/admin/channels"));
   expect(screen.getByRole("link", { name: "관리" })).toHaveAttribute("aria-current", "page");
   expect(await screen.findByText(/등록된 채널이 없습니다/)).toBeVisible();
 });
@@ -131,6 +131,24 @@ test("다른 사람의 권한을 바꾸면 화면과 안내를 유지", async ()
   expect(screen.getByTestId("path")).toHaveTextContent("/admin/roles");
 });
 
+test("저장 중에 주 메뉴의 관리를 다시 눌러도 잠금과 안내를 유지", async () => {
+  let answer!: () => void;
+  const saved = new Promise<Response>((resolve) => { answer = () => resolve(fail(500)); });
+  open("/admin/roles", [admin], (url) => (
+    url === "/api/admin/people/1/role" ? saved : Response.json([{ id: 1, name: "김민수", email: "m@example.com", role: "viewer" }])
+  ));
+  await userEvent.selectOptions(await screen.findByRole("combobox"), "관리자");
+  const menu = screen.getByRole("link", { name: "관리" });
+  expect(menu).toHaveAttribute("aria-current", "page");
+  await userEvent.click(menu);
+  await waitFor(() => expect(screen.getByTestId("path")).toHaveTextContent("/admin/channels"));
+  await userEvent.click(screen.getByRole("link", { name: "권한" }));
+  expect(await screen.findByRole("combobox")).toBeDisabled();
+  await act(async () => answer());
+  expect(await screen.findByText(/김민수 \(m@example\.com\): /)).toBeVisible();
+  await waitFor(() => expect(screen.getByRole("combobox")).toBeEnabled());
+});
+
 test("사용 중 만료", async () => {
   open("/", [viewer], () => fail(401));
   await heading("발언 조회");
@@ -153,10 +171,87 @@ test("권한이 그대로인데 403이면 한 번만 확인하고 화면을 유�
   expect(meCalls()).toBe(2);
   // 화면을 새로 만들면 첫 요청이 다시 나가 403이 반복된다.
   expect(screen.getByRole("heading", { level: 1 })).toBe(title);
-  await act(async () => answer({ ...viewer, email: "new@example.com" }));
-  expect(await screen.findByText("new@example.com")).toBeVisible();
+  await act(async () => answer({ ...viewer, can_logout: false }));
+  expect(screen.queryByRole("button", { name: "로그아웃" })).not.toBeInTheDocument();
   expect(meCalls()).toBe(2);
   expect(screen.getByRole("heading", { level: 1 })).toBe(title);
+});
+
+test("다른 계정으로 바뀌면 이전 계정의 검색 조건과 결과를 지움", async () => {
+  open("/", [viewer, { ...viewer, email: "new@example.com" }], (url) => (
+    url === "/api/messages/search" ? Response.json({ rows: [], limit: 500 }) : fail(403)
+  ));
+  await userEvent.type(await screen.findByRole("textbox", { name: "키워드" }), "연봉");
+  await userEvent.click(screen.getByRole("button", { name: "검색" }));
+  await screen.findByText("조건에 맞는 메시지가 없습니다.");
+  await callApi();
+  expect(await screen.findByText("new@example.com")).toBeVisible();
+  expect(screen.getByRole("textbox", { name: "키워드" })).toHaveValue("");
+  expect(screen.queryByText("조건에 맞는 메시지가 없습니다.")).not.toBeInTheDocument();
+});
+
+/** 다른 탭이 계정을 알린 것처럼 보내고, 전달될 때까지 기다린다. */
+async function announce(email: string) {
+  const [tab, listener] = [new BroadcastChannel("meeting:account"), new BroadcastChannel("meeting:account")];
+  await act(async () => {
+    const delivered = new Promise((resolve) => { listener.onmessage = resolve; });
+    tab.postMessage(email);
+    await delivered;
+  });
+  tab.close();
+  listener.close();
+}
+
+test("다른 탭에서 계정이 바뀌면 한 번만 다시 읽고 이전 검색 조건을 지움", async () => {
+  const { meCalls } = open("/", [viewer, { ...viewer, email: "new@example.com" }]);
+  await userEvent.type(await screen.findByRole("textbox", { name: "키워드" }), "연봉");
+  await announce("new@example.com");
+  expect(await screen.findByText("new@example.com")).toBeVisible();
+  expect(screen.getByRole("textbox", { name: "키워드" })).toHaveValue("");
+  await announce("new@example.com");
+  expect(meCalls()).toBe(2);
+});
+
+test("계정을 처음 읽는 중에 온 알림도 놓치지 않고 옛 응답을 버림", async () => {
+  let answer!: (me: Me) => void;
+  const { meCalls } = open("/", [new Promise<Me>((resolve) => { answer = resolve; }), { ...viewer, email: "new@example.com" }]);
+  await announce("new@example.com");
+  expect(await screen.findByText("new@example.com")).toBeVisible();
+  await act(async () => answer(viewer));
+  expect(screen.getByText("new@example.com")).toBeVisible();
+  expect(meCalls()).toBe(2);
+});
+
+test("계정이 바뀌어도 알림 채널을 다시 열지 않음", async () => {
+  // 닫고 다시 여는 순간에 온 다른 탭의 알림은 사라진다.
+  const opened = vi.fn();
+  vi.stubGlobal("BroadcastChannel", class extends BroadcastChannel {
+    constructor(name: string) {
+      super(name);
+      opened();
+    }
+  });
+  open("/", [viewer, { ...viewer, email: "new@example.com" }], () => fail(403));
+  await screen.findByText(viewer.email);
+  await callApi();
+  expect(await screen.findByText("new@example.com")).toBeVisible();
+  expect(opened).toHaveBeenCalledTimes(1);
+});
+
+test("다른 탭이 같은 계정을 알리면 다시 읽지 않음", async () => {
+  const { meCalls } = open("/", [viewer]);
+  await userEvent.type(await screen.findByRole("textbox", { name: "키워드" }), "연봉");
+  await announce(viewer.email);
+  expect(meCalls()).toBe(1);
+  expect(screen.getByRole("textbox", { name: "키워드" })).toHaveValue("연봉");
+});
+
+test("계정을 확인하면 다른 탭에 알림", async () => {
+  const tab = new BroadcastChannel("meeting:account");
+  const heard = new Promise<MessageEvent>((resolve) => { tab.onmessage = resolve; });
+  open("/", [viewer]);
+  expect((await heard).data).toBe(viewer.email);
+  tab.close();
 });
 
 test.each([["연결 실패", 0], ["서버 오류", 500]])("권한을 다시 확인하다 %s가 나면 화면을 가림", async (_, status) => {

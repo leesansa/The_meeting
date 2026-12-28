@@ -22,4 +22,4 @@ def rows_to_csv(rows: list[MessageRow]) -> bytes:
         w.writerow([r.created_at_kst.strftime("%Y-%m-%d %H:%M"), r.platform,
                     _safe_cell(r.channel_name), _safe_cell(r.author_name), _safe_cell(r.body),
                     r.permalink])
-    return ("\ufeff" + buf.getvalue()).encode("utf-8")
+    return buf.getvalue().encode("utf-8-sig")

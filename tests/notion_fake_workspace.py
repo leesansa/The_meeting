@@ -1,15 +1,12 @@
 """테스트용 가짜 Notion 워크스페이스 (읽기 API, 2025-09-03 형식)."""
 from datetime import datetime
+from types import SimpleNamespace
 
 from tests.fakes import notion_error
 
 
 def _iso(dt: datetime) -> str:
     return dt.isoformat(timespec="milliseconds").replace("+00:00", "Z")  # 실제 API처럼 밀리초 포함
-
-
-class _NS:
-    pass
 
 
 class FakeWorkspace:
@@ -24,14 +21,13 @@ class FakeWorkspace:
         self.comment_errors: dict[str, str] = {}
         self.users_restricted = False  # 연동에 "사용자 정보 읽기"가 꺼진 경우  # 페이지 ID → 댓글 목록 요청 시 낼 오류 코드
         self.calls: list[tuple[str, dict]] = []
-        c = self.client = _NS()
-        c.search = self._search
-        c.pages = _NS(); c.pages.retrieve = self._page
-        c.databases = _NS(); c.databases.retrieve = self._database
-        c.data_sources = _NS(); c.data_sources.retrieve = self._data_source
-        c.blocks = _NS(); c.blocks.retrieve = self._block
-        c.comments = _NS(); c.comments.list = self._comments
-        c.users = _NS(); c.users.retrieve = self._user
+        c = self.client = SimpleNamespace(search=self._search)
+        c.pages = SimpleNamespace(retrieve=self._page)
+        c.databases = SimpleNamespace(retrieve=self._database)
+        c.data_sources = SimpleNamespace(retrieve=self._data_source)
+        c.blocks = SimpleNamespace(retrieve=self._block)
+        c.comments = SimpleNamespace(list=self._comments)
+        c.users = SimpleNamespace(retrieve=self._user)
 
     # --- 데이터 준비 ---
     def _parent(self, parent: tuple[str, str]) -> dict:
@@ -125,7 +121,7 @@ class FakeWorkspace:
     def _visible_ds(self, ds):
         return ds["id"] not in self.hidden and ds["parent"]["database_id"] not in self.hidden
 
-    def _search(self, filter=None, sort=None, start_cursor=None, page_size=100, query=None):
+    def _search(self, filter=None, sort=None, start_cursor=None, page_size=100):
         self.calls.append(("search", {"filter": filter, "start_cursor": start_cursor}))
         kind = (filter or {}).get("value")  # 필터가 없으면 실제 API처럼 페이지와 데이터 소스를 함께 준다
         items = []

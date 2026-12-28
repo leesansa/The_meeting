@@ -8,7 +8,7 @@ from meeting.digest.summarize import Item, ThreadSummary, Todo
 from meeting.digest.topics import Topic
 from meeting.messages import KST
 
-S1 = ThreadSummary("1:A", "slack", "dev", [Item("배포를 수요일로 변경", ("m1",))],
+S1 = ThreadSummary("1:A", "dev", [Item("배포를 수요일로 변경", ("m1",))],
                    [Item("수요일 배포", ("m2",))], [Item("롤백 절차 미정", ("m1",))],
                    [Todo("김민수", "배포 공지", ("m2",))])
 

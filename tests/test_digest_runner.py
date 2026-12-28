@@ -8,17 +8,12 @@ from meeting.db.tables import digests
 from meeting.digest.notion import NotionPublisher
 from meeting.digest.runner import run_digest, week_bounds
 from meeting.llm import LLMUnavailable
-from tests.digest_helpers import NOW, seed_week
+from tests.digest_helpers import NOW, good, kim, msg, seed_week, setup_channel
 from tests.fakes import FakeLLM, FakeNotion
 
 
 TOPICS = json.dumps({"topics": [{"title": "배포", "summary": "배포 일정", "threads": ["T1", "T2"]}]},
                     ensure_ascii=False)
-
-
-def good(text, ref):
-    return json.dumps({"summary": {"text": text, "refs": [ref]}, "decisions": [],
-                       "open_issues": [], "todos": []}, ensure_ascii=False)
 
 
 @pytest.fixture
@@ -36,9 +31,7 @@ def refs_of_week(sessions):
 @pytest.fixture
 def scripted_llm_factory(sessions, seeded_week):
     refs = refs_of_week(sessions)   # T1, R1, R2, S1 순서
-    topics = json.dumps({"topics": [{"title": "배포", "summary": "배포 일정", "threads": ["T1", "T2"]}]},
-                        ensure_ascii=False)
-    return lambda: FakeLLM([good("배포 수요일 확정", refs[2]), good("시안 검토 요청", refs[3]), topics])
+    return lambda: FakeLLM([good("배포 수요일 확정", refs[2]), good("시안 검토 요청", refs[3]), TOPICS])
 
 
 def count_digests(sessions):
@@ -78,7 +71,11 @@ def test_run_digest_saves_and_rerun_updates_same_row_and_page(sessions, scripted
     r2 = run_digest(sessions, scripted_llm_factory(), publisher, now=NOW + timedelta(hours=1),
                     week_start=None, max_chars=6000)
     assert r1.digest_id == r2.digest_id and r1.notion_page_id == r2.notion_page_id
-    assert count_digests(sessions) == 1 and len(fake.pages) == 1
+    assert count_digests(sessions) == 1 and len(fake.store) == 1
+    skipped = run_digest(sessions, scripted_llm_factory(), None, now=NOW, week_start=None, max_chars=6000)
+    assert skipped.notion_page_id is None
+    with sessions() as s:
+        assert s.scalar(select(digests.c.notion_page_id)) == r1.notion_page_id
     md = content_of(sessions, r1.digest_id)
     assert "배포 수요일 확정" in md and "[원문](https://acme.slack.com/archives/C1/pR2)" in md
 
@@ -115,7 +112,7 @@ def test_failed_append_saves_page_id_so_rerun_reuses_page(sessions, seeded_week)
                    now=NOW, week_start=None, max_chars=6000)
     run_digest(sessions, FakeLLM([many, good("시안", refs[3]), TOPICS]), publisher,
                now=NOW, week_start=None, max_chars=6000)
-    assert len(fake.pages) == 1
+    assert len(fake.store) == 1
 
 
 def test_db_transaction_is_closed_while_llm_runs(sessions, seeded_week):
@@ -135,3 +132,14 @@ def test_db_transaction_is_closed_while_llm_runs(sessions, seeded_week):
 def test_future_week_is_rejected():
     with pytest.raises(ValueError):
         week_bounds(NOW, date(2026, 12, 21))
+
+
+def test_failed_week_keeps_same_named_channels_separate(sessions, seeded_week):
+    from meeting.messages import upsert_messages
+    with sessions.begin() as s:
+        cid = setup_channel(s, "C2")
+        upsert_messages(s, cid, [(msg("M", "본문", NOW - timedelta(hours=1), channel="C2"), kim(s))])
+    r = run_digest(sessions, FakeLLM(["깨짐"] * 6), None, now=NOW, week_start=None, max_chars=6000)
+    md = content_of(sessions, r.digest_id)
+    assert "수집된 논의가 없습니다" not in md and "요약하지 못한 스레드 3건" in md
+    assert md.count("slack #dev:") == 2

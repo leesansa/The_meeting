@@ -1,26 +1,24 @@
+from types import SimpleNamespace
+
 import httpx
+import httpx2
 import openai
 import pytest
 
 from meeting.llm import LLMUnavailable, OpenAICompatibleClient, assert_internal_llm_url
 
 
-class _Obj:
-    def __init__(self, **kw):
-        self.__dict__.update(kw)
-
-
 class FakeOpenAISDK:
     def __init__(self, content="", error=None):
         self.content, self.error, self.last_kwargs = content, error, None
-        self.chat = _Obj(completions=_Obj(create=self._create))
-        self.models = _Obj(list=self._list)
+        self.chat = SimpleNamespace(completions=SimpleNamespace(create=self._create))
+        self.models = SimpleNamespace(list=self._list)
 
     def _create(self, **kw):
         self.last_kwargs = kw
         if self.error:
             raise self.error
-        return _Obj(choices=[_Obj(message=_Obj(content=self.content))])
+        return SimpleNamespace(choices=[SimpleNamespace(message=SimpleNamespace(content=self.content))])
 
     def _list(self):
         if self.error:
@@ -102,3 +100,26 @@ def test_bad_request_becomes_llm_request_error():
     c = OpenAICompatibleClient("http://localhost:8000/v1", "m", client=FakeOpenAISDK(error=err))
     with pytest.raises(LLMRequestError):
         c.complete("s", "u")
+
+
+@pytest.mark.parametrize("method", ["check", "complete"])
+def test_redirect_is_not_followed(monkeypatch, method):
+    hosts = []
+
+    def respond(request):
+        hosts.append(request.url.host)
+        if len(hosts) > 1:
+            return httpx2.Response(403)
+        return httpx2.Response(307, headers={"Location": "https://other.example/v1"})
+
+    transport = httpx2.MockTransport(respond)
+    monkeypatch.setattr(openai.DefaultHttpxClient, "_transport_for_url", lambda self, url: transport)
+    client = OpenAICompatibleClient("http://localhost/v1", "model")
+    with pytest.raises(LLMUnavailable) as error:
+        if method == "check":
+            client.check()
+        else:
+            client.complete("system", "user")
+    assert hosts == ["localhost"]
+    assert isinstance(error.value.__cause__, openai.APIStatusError)
+    assert error.value.__cause__.status_code == 307

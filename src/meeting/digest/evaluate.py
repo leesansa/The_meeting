@@ -14,7 +14,7 @@ WARNING = "> 이 보고서에는 사내 대화가 담겨 있습니다. 커밋하
 
 def _describe(s: ThreadSummary | None) -> list[str]:
     if s is None:
-        return ["  - (요약 실패: JSON 형식 오류)"]
+        return ["  - (요약 실패)"]
     out = [f"  - 요약: {i.text}" for i in s.summary]
     out += [f"  - 결정: {i.text}" for i in s.decisions]
     out += [f"  - 미해결: {i.text}" for i in s.open_issues]
@@ -26,6 +26,7 @@ def evaluate_models(session: Session, clients: list[LLMClient], *, week_start: d
                     now: datetime, max_threads: int, max_chars: int, clock=_time.monotonic) -> str:
     ws, start, end = week_bounds(now, week_start)
     threads = sorted(load_threads(session, start, end), key=lambda t: -len(t.messages))[:max_threads]
+    session.rollback()
 
     stats, outputs = [], {}
     for llm in clients:
@@ -42,7 +43,7 @@ def evaluate_models(session: Session, clients: list[LLMClient], *, week_start: d
         stats.append(f"| {llm.model} | {ok} | {failed} | {dropped} | {avg:.1f} |")
 
     lines = [WARNING, "", f"# 모델 비교 ({ws:%Y-%m-%d} 주, 스레드 {len(threads)}개)", "",
-             "| 모델 | 성공 스레드 | 실패(JSON) | 버린 항목(근거 불일치) | 평균 소요(초) |",
+             "| 모델 | 성공 스레드 | 요약 실패 | 버린 항목(근거 불일치) | 평균 소요(초) |",
              "|---|---|---|---|---|", *stats, ""]
     for n, t in enumerate(threads, start=1):
         lines.append(f"## 스레드 {n}: #{t.channel_name} (메시지 {len(t.messages)}개)")

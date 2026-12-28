@@ -70,7 +70,7 @@ def test_connection_failure_stops_and_hides_password():
 @pytest.mark.parametrize("ok, code", [(True, 0), (False, 1)])
 def test_cli_exit_code(monkeypatch, capsys, ok, code):
     from types import SimpleNamespace
-    monkeypatch.setattr(cli, "_settings", lambda: SimpleNamespace(database_url="mysql+pymysql://u:p@h/x"))
+    monkeypatch.setattr(cli, "get_settings", lambda: SimpleNamespace(database_url="mysql+pymysql://u:p@h/x"))
     monkeypatch.setattr(check, "check_database", lambda e: [check.CheckResult("접속", ok, "8.4.0")])
     assert cli.main(["db-check"]) == code
     assert ("[확인] 접속: 8.4.0" if ok else "[실패] 접속: 8.4.0") in capsys.readouterr().out

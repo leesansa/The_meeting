@@ -40,7 +40,7 @@ class FakeDiscord:
     def add_message(self, channel_id: str, mid: str, author: dict, content: str, *, at: datetime,
                     type: int = 0, webhook: bool = False, mentions=(), attachments=(),
                     thread: dict | None = None, edited_at: datetime | None = None,
-                    extra: dict | None = None) -> dict:
+                    extra: dict | None = None) -> None:
         m = {"id": mid, "channel_id": channel_id, "type": type, "author": author, "content": content,
              "timestamp": at.isoformat(), "edited_timestamp": edited_at.isoformat() if edited_at else None,
              "mentions": list(mentions), "attachments": [{"id": f"a{i}", "filename": f}
@@ -53,7 +53,6 @@ class FakeDiscord:
             m.update(extra)
         self.msgs.setdefault(channel_id, []).append(m)
         self.users.setdefault(author["id"], author)
-        return m
 
     def delete_message(self, channel_id: str, mid: str) -> None:
         self.msgs[channel_id] = [m for m in self.msgs[channel_id] if m["id"] != mid]
@@ -92,8 +91,8 @@ class FakeDiscord:
         return sum(1 for r in self.requests if re.fullmatch(pattern, r.url.path.removeprefix("/api/v10")))
 
     # --- HTTP ---
-    def client(self, token: str = "test-token") -> httpx.Client:
-        return httpx.Client(base_url=BASE, headers={"Authorization": f"Bot {token}"},
+    def client(self) -> httpx.Client:
+        return httpx.Client(base_url=BASE, headers={"Authorization": "Bot test-token"},
                             transport=httpx.MockTransport(self._handle))
 
     @staticmethod

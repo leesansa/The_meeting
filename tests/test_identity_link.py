@@ -133,7 +133,7 @@ def test_link_unknown_identity_returns_false_without_log(sessions, world):
     assert logs(sessions) == []
 
 
-def _slack_account(sessions, world):
+def _slack_account(sessions):
     from meeting.domain import UserProfile
     from meeting.identity import ensure_identity
     with sessions.begin() as s:
@@ -144,7 +144,7 @@ def _slack_account(sessions, world):
 def test_manual_link_survives_email_appearing(sessions, world):
     from meeting.domain import UserProfile
     from meeting.identity import ensure_identity
-    iid = _slack_account(sessions, world)
+    iid = _slack_account(sessions)
     with sessions.begin() as s:
         assert apply_identity_link(s, (world["admin"], Role.ADMIN), iid,
                                    expected_person_id=None, person_id=world["kim"])
@@ -171,7 +171,7 @@ def test_manual_unlink_is_not_relinked_by_email(sessions, world):
 
 def test_link_candidates_include_manual_links_via_column(sessions, world):
     from sqlalchemy import delete, update
-    iid = _slack_account(sessions, world)
+    iid = _slack_account(sessions)
     with sessions.begin() as s:
         s.execute(update(identities).where(identities.c.id == iid)
                   .values(person_id=world["kim"], linked_manually=True))

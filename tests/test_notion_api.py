@@ -38,8 +38,8 @@ def test_caller_gives_up_after_three_retries_and_does_not_retry_validation_error
 # --- 미뤄둔 문제 정리: 재시도 한 곳으로 ---
 def _rate_limited(retry_after):
     import httpx
-    from notion_client import APIResponseError
-    return APIResponseError("rate_limited", 429, "slow down", httpx.Headers({"Retry-After": retry_after}), "")
+    from notion_client.errors import APIErrorCode, APIResponseError
+    return APIResponseError(APIErrorCode.RateLimited, 429, "slow down", httpx.Headers({"Retry-After": retry_after}), "")
 
 
 def test_from_settings_disables_library_retry():

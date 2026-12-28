@@ -9,7 +9,7 @@
 사내 GPU 서버(vLLM) ──WireGuard──▶  scheduler(요약)   └─◀ backup(매일 02:30)
 ```
 
-> 2026-12-23에 이전 화면으로 실제 VM에 설치해 HTTPS, Slack 로그인, 수집, 한국어 검색(MySQL 8.4), Slack 알림이 되는 것을 확인했습니다. 2026-12-28에는 React 화면으로 전환해 Slack 로그인, 관리 화면, 수집, VM 재시작 뒤 자동 실행을 확인하고 스냅샷 일정을 연결했습니다. 이전 화면으로 되돌리기, 백업 복구 연습, WireGuard와 사내 LLM 연결은 아직 해 보지 않았고, 확인하지 못한 내용은 **확인 필요**로 표시했습니다. 콘솔 메뉴 이름은 조금 다를 수 있습니다. 표에 없는 항목은 기본값 그대로 두세요.
+> 2026-12-23에 이전 화면으로 실제 VM에 설치해 HTTPS, Slack 로그인, 수집, 한국어 검색(MySQL 8.4), Slack 알림이 되는 것을 확인했습니다. 2026-12-28에는 React 화면으로 전환해 Slack 로그인, 관리 화면, 수집, VM 재시작 뒤 자동 실행을 확인하고 스냅샷 일정을 연결했습니다. 9절의 복구 연습도 해서 되살린 DB와 운영 DB의 건수가 같은 것을 확인했습니다. 이전 화면으로 되돌리기, 운영 DB를 실제로 되돌리기, 스냅샷으로 VM 되살리기, WireGuard와 사내 LLM 연결은 아직 해 보지 않았고, 확인하지 못한 내용은 **확인 필요**로 표시했습니다. 콘솔 메뉴 이름은 조금 다를 수 있습니다. 표에 없는 항목은 기본값 그대로 두세요.
 
 **명령을 실행하는 곳이 두 군데입니다.** 줄 맨 앞을 보고 구분하세요. 둘을 헷갈리면 VM이 아니라 Cloud Shell에 설치하게 됩니다.
 
@@ -438,14 +438,24 @@ gcloud compute resource-policies create snapshot-schedule meeting-daily --projec
 sudo docker run -d --name restore-test -e MYSQL_ROOT_PASSWORD=restore-test -e MYSQL_DATABASE=meeting mysql:8.4
 ```
 
-1분쯤 뒤에 가장 최근 백업을 넣고 건수를 봅니다.
+켜질 때까지 기다립니다. 1분쯤 걸립니다.
+
+```bash
+until sudo docker exec -e MYSQL_PWD=restore-test restore-test mysql -h127.0.0.1 -uroot -e "SELECT 1" >/dev/null 2>&1; do sleep 2; done; echo "준비됐습니다"
+```
+
+가장 최근 백업을 넣습니다.
 
 ```bash
 sudo sh -c 'gunzip -c "$(ls -t backups/meeting-*.sql.gz | head -1)" | docker exec -i -e MYSQL_PWD=restore-test restore-test mysql -uroot meeting'
 ```
 
+운영 DB와 건수를 비교합니다. 백업 뒤에 수집이나 화면 변경이 있었다면 그만큼 다를 수 있습니다. 비교하기 전에 `sudo systemctl start meeting-backup.service`로 백업을 새로 만들면 같아야 합니다.
+
 ```bash
-sudo docker exec -e MYSQL_PWD=restore-test restore-test mysql -uroot meeting -e "SELECT COUNT(*), MAX(created_at) FROM messages"
+Q="SELECT (SELECT COUNT(*) FROM messages) AS 메시지, (SELECT COUNT(*) FROM people) AS 사람, (SELECT COUNT(*) FROM channels) AS 채널, (SELECT MAX(created_at) FROM messages) AS 마지막글"
+echo "[운영 DB]"; sudo docker compose exec -T mysql sh -c 'MYSQL_PWD="$MYSQL_PASSWORD" mysql -t --default-character-set=utf8mb4 -umeeting meeting' <<< "$Q"
+echo "[되살린 DB]"; sudo docker exec -i -e MYSQL_PWD=restore-test restore-test mysql -t --default-character-set=utf8mb4 -uroot meeting <<< "$Q"
 ```
 
 확인이 끝나면 지웁니다. 대화 원문이 들어 있으니 남겨 두지 마세요.
